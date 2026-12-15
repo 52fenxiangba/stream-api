@@ -95,3 +95,16 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 #route-list fieldset{margin:0;border-radius:14px;border:1px solid var(--border);padding:14px;display:grid;gap:8px}
 #route-list legend{color:var(--accent);font-weight:700}#route-list details[hidden]{display:none}
 .probe-list label[hidden]{display:none}
+
+.chart-key,.dayline{display:flex;align-items:center;gap:16px;font-size:13px;flex-wrap:wrap}
+.chart-key span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:4px;background:#00857c;margin-right:6px}
+.chart-key span+span:before,.chart .bar i{background:#df603e}
+.chart-key small,.dayline span:last-child{margin-left:auto}
+.chart .bar{display:flex;align-items:end;overflow:hidden}
+.chart .bar i{display:block;width:100%}
+.stats article{border-top:3px solid var(--accent)}
+.stats article:nth-child(2){border-top-color:#647aca}
+.stats article:nth-child(3){border-top-color:#9871bb}
+.stats article:nth-child(4){border-top-color:#d99039}
+.stats b{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){.chart .bar{transform-origin:bottom;animation:growChart .35s ease-out}@keyframes growChart{from{transform:scaleY(0)}}}

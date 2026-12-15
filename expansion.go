@@ -171,3 +171,16 @@ func localPlus(id, q string) (any, int) {
 	}
 	return "参数格式有误，请参考示例", 400
 }
+
+func (a API) SearchAliases() string {
+	args := pinyin.NewArgs()
+	args.Fallback = func(r rune, _ pinyin.Args) []string { return []string{string(r)} }
+	var terms []string
+	for _, name := range []string{a.Name, a.Group} {
+		for _, style := range []int{pinyin.Normal, pinyin.FirstLetter} {
+			args.Style = style
+			terms = append(terms, strings.Join(pinyin.LazyPinyin(name, args), ""))
+		}
+	}
+	return strings.ToLower(strings.Join(terms, " "))
+}

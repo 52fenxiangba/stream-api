@@ -27,6 +27,24 @@ if(search){
  }
  function paginate(){
  batch=ordered.filter(t=>t.dataset.match==='1')
+ const suggestions=document.querySelector('#suggestions')
+ suggestions.replaceChildren()
+ suggestions.hidden=!search.value.trim()
+ if(!suggestions.hidden){
+ const query=search.value.trim().toLowerCase()
+ const score=t=>{
+ const names=index.get(t.querySelector('.card')).names
+ return names.includes(query)?0:names.some(n=>n.startsWith(query))?1:2
+ }
+ const best=batch.map(tile=>({tile,rank:score(tile)})).sort((a,b)=>a.rank-b.rank)
+ for(const {tile:t} of best.slice(0,4)){
+ const link=document.createElement('a')
+ link.href=t.querySelector('.card').href
+ link.textContent=t.querySelector('h2').firstChild.textContent.trim()
+ suggestions.append(link)
+ }
+ if(!batch.length)suggestions.textContent='没有匹配结果，试试缩短关键词或切换分类'
+ }
  lib.replaceChildren()
 
  for(const t of batch)t.hidden=true
@@ -43,10 +61,11 @@ if(search){
  folders.hidden=selected!=='已收藏'
 
  let count=0
+ const terms=search.value.toLowerCase().trim().split(/\s+/)
  for(const card of cards){
  const tile=card.closest('.tile'),star=tile.querySelector('.star')
  const match=selected==='全部'||(selected==='免费'&&card.dataset.vip==='false'&&card.dataset.fee==='0'||selected==='按次付费'&&Number(card.dataset.fee)>0)||card.dataset.group===selected||(selected==='会员专享'&&card.dataset.vip==='true')||(selected==='最近访问'&&recent.includes(star.dataset.id))||(selected==='已收藏'&&star.getAttribute('aria-pressed')==='true'&&(!folder.value||(groups[star.dataset.id]||'默认收藏')===folder.value))
- tile.hidden=!(match&&card.textContent.toLowerCase().includes(search.value.trim().toLowerCase()))
+ tile.hidden=!(match&&terms.every(term=>matchesCard(card,term)))
  tile.dataset.match=tile.hidden?"0":"1";if(!tile.hidden)count++
  }
  document.querySelector('#empty').hidden=count!==0
@@ -62,9 +81,23 @@ if(search){
  }
  filters.forEach(button=>button.onclick=()=>{selected=button.textContent;filters.forEach(b=>b.setAttribute('aria-pressed',b===button));filter()})
  search.oninput=filter
+ search.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&!e.isComposing&&search.value.trim())document.querySelector('#suggestions a')?.click()
+ })
  const lib=document.querySelector('#library'),tiles=[...lib.children]
  lib.classList.add('paged')
  const cards=tiles.map(t=>t.querySelector('.card'))
+ const index=new Map(cards.map(c=>[c,{text:c.textContent.toLowerCase(),names:[c.dataset.api,c.querySelector('h2').firstChild.textContent.trim().toLowerCase(),...c.dataset.alias.split(' ')]}]))
+ function matchesCard(card,term){
+ const {text,names}=index.get(card)
+ if(text.includes(term)||names.some(n=>n.includes(term)))return true
+ if(term.length<2||term.length>48)return false
+ return names.some(n=>{
+ let cursor=0
+ for(const letter of term){const at=n.indexOf(letter,cursor);if(at<0||cursor&&at-cursor>3)return false;cursor=at+1}
+ return true
+ })
+ }
  let ordered=tiles
  const interests=new Map()
  for(const t of tiles){if(recent.includes(t.querySelector('.star').dataset.id)){const g=t.querySelector('.card').dataset.group;interests.set(g,(interests.get(g)||0)+1)}}
@@ -128,14 +161,19 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
  const paid=Number(form.dataset.fee)>0;if(paid&&!confirm('成功后将扣除 1 次已购额度，继续吗？'))return;const headers=paid?{'X-Use-Pack':'1'}:{}
  const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;img.hidden=true;out.textContent='请求中…'
  const start=performance.now(),fd=new FormData(form)
+ const remember=document.querySelector('#keep-q').checked,epoch=traceEpoch
+ const method=document.querySelector('#method')?.selectedIndex===1?'POST JSON':fd.has('file')?'POST 文件':'GET'
+ let status='请求失败'
  try{
  const post=document.querySelector('#method')?.selectedIndex===1,file=fd.has('file')
  const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),file?{method:'POST',headers,body:fd}:post?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{headers})
- const {code,data}=await res.json()
+ const {code,data}=await res.json();status=String(code)
  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
  if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}
  out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
- }catch{out.textContent='请求失败，请稍后重试'}finally{button.disabled=false}
+ }catch{out.textContent='请求失败，请稍后重试'}finally{button.disabled=false
+ if(epoch===traceEpoch)addTrace(method,status,Math.round(performance.now()-start),remember&&document.querySelector('#keep-q').checked?fd.get('q'):null)
+ }
 })
 const dialog=document.querySelector('dialog:not(#favoriteDialog)')
 if(dialog&&sessionStorage.getItem('notice')!==dialog.textContent){dialog.showModal();sessionStorage.setItem('notice',dialog.textContent)}
@@ -177,3 +215,42 @@ function setTone(mode){
 }
 setTone(loadLocal('tone','auto'))
 if(tone)tone.onclick=()=>{const next={auto:'light',light:'dark',dark:'auto'}[document.body.dataset.tone]||'auto';setTone(next);saveLocal('tone',next)}
+
+let traceEpoch=0
+const traceBox=document.querySelector('#traces')
+function addTrace(method,status,elapsed,q){
+ const list=traceBox.querySelector('ol'),line=document.createElement('li')
+ const summary=document.createElement('span')
+ summary.textContent=new Date().toLocaleTimeString('zh-CN')+' · '+method+' · '+status+' · '+elapsed+' ms'
+ line.append(summary)
+ if(q!==null){
+ const restore=document.createElement('button')
+ restore.type='button';restore.textContent='回填'
+ restore.onclick=()=>{
+ const field=document.querySelector('#debug textarea')
+ field.value=q
+ const choice=document.querySelector('#method')
+ if(choice)choice.selectedIndex=method==='GET'?0:1
+ field.focus()
+ }
+ line.append(restore)
+ }
+ list.prepend(line)
+ if(list.children.length>10)list.lastChild.remove()
+ traceBox.querySelector('summary span').textContent=list.children.length
+}
+if(traceBox){
+ const clear=()=>{traceEpoch++;traceBox.querySelector('ol').replaceChildren();traceBox.querySelector('summary span').textContent=0}
+
+ const keep=document.querySelector('#keep-q')
+ keep.checked=false
+ keep.onchange=()=>{if(!keep.checked)clear()}
+ document.querySelector('#clear-traces').onclick=clear
+ window.addEventListener('pagehide',clear)
+ const openHistory=()=>{if(location.hash==='#traces')traceBox.open=true}
+ window.addEventListener('hashchange',openHistory);openHistory()
+}
+for(const a of document.querySelectorAll('.dock a')){
+ const path=location.pathname
+ if(path===a.pathname||a.pathname==='/'&&/^\/(docs|category)\//.test(path)||a.pathname==='/member'&&['/login','/register','/developer'].includes(path))a.setAttribute('aria-current','page')
+}

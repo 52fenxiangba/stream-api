@@ -55,6 +55,11 @@ func TestRenderedPages(t *testing.T) {
 		r.Header.Set("Cookie", "stream="+sid)
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, r)
+		for _, marker := range map[string][]string{"/": {"tupiandipian tpdp", "id=\"suggestions\""}, "/member": {"id=\"devices\"", "class=\"account-strip\""}, "/admin": {"逐日调用明细"}, "/docs/qr": {"id=\"traces\"", "id=\"keep-q\""}}[path] {
+			if !strings.Contains(w.Body.String(), marker) {
+				t.Errorf("%s missing %s", path, marker)
+			}
+		}
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "</html>") {
 			t.Fatalf("render %s: %d", path, w.Code)
 		}

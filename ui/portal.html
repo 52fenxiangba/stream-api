@@ -12,7 +12,7 @@
 <form method="post" action="/action" enctype="multipart/form-data"><input type="hidden" name="date" value="{{.ReportDay}}"><label>支付渠道<select name="channel"><option value="epay">易支付</option><option value="wx">微信</option><option value="alipay">支付宝</option></select></label><label>账单文件（最多 400 KiB）<input type="file" name="bill" accept=".csv" required></label>{{template "captcha" .}}<button name="op" value="compare">核对账单</button></form>
 <h3>对账结果 · 每次列出前十项异常</h3>{{range .MatchHistory}}<p>{{.}}</p>{{else}}<p>暂无核对记录</p>{{end}}</article>{{end}}{{end}}
 
-{{define "benefits"}}<article><h2>积分商城 · {{.Points}} 分</h2><p>每天签到获得 10 积分。兑换的额外调用次数在北京时间当天有效，分钟限额保持不变。</p><details><summary>兑换今日额度</summary><form method="post" action="/action"><label>商品<select name="gift"><option value="small">100 次 · 10 积分</option><option value="large">500 次 · 40 积分</option></select></label>{{template "captcha" .}}<button name="op" value="exchange-points">确认兑换</button></form></details></article>
+{{define "benefits"}}<article id="points"><h2>积分商城 · {{.Points}} 分</h2><p>每天签到获得 10 积分。兑换的额外调用次数在北京时间当天有效，分钟限额保持不变。</p><details><summary>兑换今日额度</summary><form method="post" action="/action"><label>商品<select name="gift"><option value="small">100 次 · 10 积分</option><option value="large">500 次 · 40 积分</option></select></label>{{template "captcha" .}}<button name="op" value="exchange-points">确认兑换</button></form></details></article>
 <article><h2>消息中心 · {{.Unread}} 条未读</h2>
 {{if .Unread}}<details><summary>标记全部已读</summary><form method="post" action="/action">{{template "captcha" .}}<button name="op" value="readall">确认已读</button></form></details>{{end}}
 <details><summary>通知与公开设置</summary><form method="post" action="/action">

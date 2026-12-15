@@ -127,7 +127,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 				d := dateAgo(i)
 				m := read[Metrics](t, "daily:"+d)
 				p.Trend = append(p.Trend, Day{d[5:], m})
-				p.Peak = max(p.Peak, m.Calls, 1)
+				p.Peak = max(p.Peak, m.Calls)
 				p.Today = m
 			}
 			for _, a := range p.Items {

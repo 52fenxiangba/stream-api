@@ -38,7 +38,7 @@
 <p>今日成功调用 {{.Successes}} 次。达到 1、5、10 次各得 5 积分和 5 成长值，每 100 成长值升级，最高皇冠。</p>
 <p>已领 {{.Missions.Claimed}} 次及以下档位 · 可用 {{.Points}} 积分</p>
 <form action="/action" method="post">{{template "captcha" .}}<button name="op" value="missions">领取已完成任务</button><button name="op" value="vip-day" {{if lt .Points 100}}disabled{{end}}>100 积分换 1 天普通 VIP</button></form></article>{{end}}
-<article><h2>登录设备</h2>{{range .Sessions}}<details><summary>{{if .Current}}当前设备{{else}}其他设备{{end}} · {{.Since}}</summary><p>{{.Agent}}</p>
+<article id="devices"><h2>登录设备</h2>{{range .Sessions}}<details><summary>{{if .Current}}当前设备{{else}}其他设备{{end}} · {{.Since}}</summary><p>{{.Agent}}</p>
 {{if not .Current}}<form action="/action" method="post"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="revoke-device">退出该设备</button></form>{{end}}</details>{{else}}暂无设备信息{{end}}
 <details><summary>最近登录记录</summary>{{range .Logins}}<p>{{.}}</p>{{else}}暂无记录{{end}}</details></article>
 {{end}}
