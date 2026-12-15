@@ -6,18 +6,19 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
+	"github.com/dchest/captcha"
 	bolt "go.etcd.io/bbolt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 type User struct {
+	Keys                  []string
 	Super                 bool
 	Name, Salt, Hash, Key string
 	Admin, Disabled       bool
@@ -33,7 +34,11 @@ func (u User) Expiry() string {
 	if !u.VIP() {
 		return "普通会员"
 	}
-	return "高级会员至 " + time.Unix(u.Until, 0).In(zone).Format("2006-01-02 15:04")
+	prefix := "VIP 至 "
+	if u.Super {
+		prefix = "SVIP 至 "
+	}
+	return prefix + time.Unix(u.Until, 0).In(zone).Format("2006-01-02 15:04")
 }
 
 type Link struct{ Name, URL string }
@@ -88,18 +93,15 @@ func current(t *bolt.Tx, r *http.Request) User {
 		name = read[string](t, "key:"+k)
 	}
 	u := read[User](t, "user:"+name)
+	if k := r.Header.Get("X-API-Key"); k != "" && strings.HasPrefix(r.URL.Path, "/v1/") && !u.Allows(k) {
+		return User{}
+	}
 	if u.Disabled {
 		return User{}
 	}
 	return u
 }
-func challenge(p *Page) {
-	b := make([]byte, 2)
-	rand.Read(b)
-	x, y := int(b[0])+10, int(b[1]%20)+1
-	p.Question = fmt.Sprintf("%d + %d", x, y)
-	p.Token = issue("captcha:"+strconv.Itoa(x+y), 300)
-}
+func challenge(p *Page) { p.Question = captcha.NewLen(5); p.Token = issue("captcha:"+p.Question, 300) }
 func hash(pass, salt string) string {
 	h, e := pbkdf2.Key(sha256.New, pass, []byte(salt), 600000, 32)
 	if e != nil {
@@ -132,7 +134,22 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 	return out
 }
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
+	p.Plans = plans(t)
 	p.Me = current(t, r)
+	if p.Me.Name != "" {
+		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
+		p.Usage = read[[]string](t, "usage:"+p.Me.Name)
+	}
+	if p.Me.Admin && p.Path == "/admin" {
+		p.Audit = read[[]string](t, "audit")
+		p.Finance = read[[]string](t, "finance")
+		for i := 6; i >= 0; i-- {
+			date := time.Now().In(zone).AddDate(0, 0, -i).Format(time.DateOnly)
+			m := read[Metrics](t, "daily:"+date)
+			p.Trend = append(p.Trend, Day{date, m})
+			p.Peak = max(p.Peak, m.Calls, 1)
+		}
+	}
 	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
 	p.Links = scan[Link](t, "link:")
 	switch p.Path {
@@ -148,6 +165,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Title = "运营后台"
 		if p.Me.Admin {
 			p.Users = scan[User](t, "user:")
+			for i := range p.Users {
+				p.Users[i].Calls += read[int](t, "calls:"+p.Users[i].Name)
+			}
 		}
 	case "/member":
 		p.Title = "会员中心"
@@ -184,7 +204,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo("/")
 		return
 	}
-	if lookup(f("token"), true) != "captcha:"+strings.TrimSpace(f("answer")) {
+	if key, ok := strings.CutPrefix(lookup(f("token"), true), "captcha:"); !ok || !captcha.VerifyString(key, strings.TrimSpace(f("answer"))) {
 		bad("验证码错误或过期，请刷新页面重新填写")
 		return
 	}
@@ -218,6 +238,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if db.Update(func(t *bolt.Tx) error { return event(t, "audit", op+" · "+name) }) != nil {
+			bad("无法保存登录记录")
+			return
+		}
 		sid := issue("session:"+name, 43200)
 		if sid == "" {
 			bad("服务繁忙")
@@ -240,20 +264,23 @@ func action(w http.ResponseWriter, r *http.Request) {
 		checkout(w, r, u)
 		return
 	}
+	var codes []string
 	e := db.Update(func(t *bolt.Tx) error {
 		u = current(t, r)
 		invalid := fmt.Errorf("无权限或参数错误")
 		if u.Name == "" {
 			return invalid
 		}
+		if e := event(t, "audit", u.Name+" · "+op+" · "+f("id")); e != nil {
+			return e
+		}
 		switch op {
+		case "addkey", "delkey":
+			return keys(t, u, op, f("key"))
 		case "vip":
-			if u.Balance < 990 {
-				return fmt.Errorf("余额不足，开通 30 天需 9.90 元")
-			}
-			u.Balance -= 990
-			u.Until = max(u.Until, time.Now().Unix()) + 2592000
-			return saveUser(t, u)
+			return buy(t, u, r)
+		case "redeem":
+			return redeem(t, u, f("code"))
 		case "rotate":
 			if e := t.Bucket([]byte("site")).Delete([]byte("key:" + u.Key)); e != nil {
 				return e
@@ -273,18 +300,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			}
 			v.Disabled = !v.Disabled
 			return saveUser(t, v)
-		case "api":
-			items := definitions(t)
-			for i, a := range items {
-				if a.ID == id && len(f("title")) > 0 && len(f("title")) <= 60 && len(f("desc")) > 0 && len(f("desc")) <= 480 {
-					a.Name = f("title")
-					a.Desc = f("desc")
-					a.Off = f("off") != ""
-					a.VIP = f("vip") != ""
-					items[i] = a
-					return put(t, "catalog", items)
-				}
-			}
+		case "api", "new", "plan", "cards", "adjust", "settings":
+			return manage(t, r, op, &codes)
 		case "link":
 			v, e := url.Parse(f("url"))
 			if e != nil || v.Scheme != "https" || v.Host == "" || len(id) == 0 || len(id) > 80 {
@@ -298,6 +315,12 @@ func action(w http.ResponseWriter, r *http.Request) {
 	})
 	if e != nil {
 		bad(e.Error())
+		return
+	}
+	if len(codes) > 0 {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", "attachment; filename=vouchers.txt")
+		fmt.Fprintln(w, strings.Join(codes, "\n"))
 		return
 	}
 	if u.Admin && op != "rotate" && op != "vip" {

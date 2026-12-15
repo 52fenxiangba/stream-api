@@ -43,3 +43,5 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
 })
 const dialog=document.querySelector('dialog')
 if(dialog&&sessionStorage.getItem('notice')!==dialog.textContent){dialog.showModal();sessionStorage.setItem('notice',dialog.textContent)}
+
+document.querySelector("#filterUsers")?.addEventListener("input",e=>{for(const u of document.querySelectorAll("#users details"))u.hidden=!u.querySelector("summary").textContent.includes(e.target.value)})

@@ -150,6 +150,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 	var a API
 	var user User
 	e := db.Update(func(t *bolt.Tx) error {
+		if settings(t).Maintenance {
+			return nil
+		}
 		user = current(t, r)
 		for _, v := range definitions(t) {
 			if v.ID == id {

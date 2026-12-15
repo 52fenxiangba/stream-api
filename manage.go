@@ -1,0 +1,264 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Plan struct {
+	Name        string
+	Days, Price int
+	Super       bool
+}
+
+func plans(t *bolt.Tx) []Plan {
+	p := read[[]Plan](t, "plans")
+	if p == nil {
+		p = []Plan{{"VIP 月卡", 30, 990, false}, {"VIP 季卡", 90, 2590, false}, {"VIP 年卡", 365, 9990, false}, {"SVIP 月卡", 30, 2990, true}}
+	}
+	return p
+}
+
+type Card struct {
+	Type  string
+	Value int
+}
+
+func cardID(s string) string { return fmt.Sprintf("voucher:%x", sha256.Sum256([]byte(s))) }
+func grant(u *User, days int, super bool) error {
+	if u.VIP() && !u.Admin && u.Super != super {
+		return fmt.Errorf("会员有效期内仅可续费同级套餐")
+	}
+	u.Until = max(time.Now().Unix(), u.Until) + int64(days)*86400
+	u.Super = super
+	return nil
+}
+func buy(t *bolt.Tx, u User, r *http.Request) error {
+	p := plans(t)
+	idx, e := strconv.Atoi(r.PostFormValue("plan"))
+	if e != nil || idx < 0 || idx >= len(p) {
+		return fmt.Errorf("套餐不存在")
+	}
+	v := p[idx]
+	if r.PostFormValue("offer") != offer(v) {
+		return fmt.Errorf("套餐已变更，请刷新页面")
+	}
+	if u.Balance < v.Price {
+		return fmt.Errorf("余额不足，请先充值")
+	}
+	if e := grant(&u, v.Days, v.Super); e != nil {
+		return e
+	}
+	u.Balance -= v.Price
+	if e := ledger(t, u, "购买 "+v.Name, -v.Price); e != nil {
+		return e
+	}
+	return saveUser(t, u)
+}
+func offer(p Plan) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%#v", p)))) }
+func redeem(t *bolt.Tx, u User, s string) error {
+	k := cardID(strings.TrimSpace(s))
+	c := read[Card](t, k)
+	if c.Value <= 0 {
+		return fmt.Errorf("卡密无效或已使用")
+	}
+	amount := 0
+	if c.Type == "余额" {
+		amount = c.Value
+		u.Balance += amount
+	} else if e := grant(&u, c.Value, c.Type == "SVIP"); e != nil {
+		return e
+	}
+	if e := t.Bucket([]byte("site")).Delete([]byte(k)); e != nil {
+		return e
+	}
+	if e := ledger(t, u, fmt.Sprintf("卡密兑换 %s %d", c.Type, c.Value), amount); e != nil {
+		return e
+	}
+	return saveUser(t, u)
+}
+func ledger(t *bolt.Tx, u User, reason string, delta int) error {
+	line := fmt.Sprintf("%s · %s · %+d 分 · 余额 %d 分", u.Name, reason, delta, u.Balance)
+	id, e := t.Bucket([]byte("site")).NextSequence()
+	if e != nil {
+		return e
+	}
+	if e = put(t, fmt.Sprintf("book:%020d", id), time.Now().In(zone).Format(time.DateTime)+" · "+line); e != nil {
+		return e
+	}
+	if e = event(t, "finance", line); e != nil {
+		return e
+	}
+	return event(t, "wallet:"+u.Name, line)
+}
+func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
+	bad := fmt.Errorf("请检查输入或数据源授权")
+	f := r.PostFormValue
+	id := f("id")
+	num := func(k string) int {
+		v, e := strconv.Atoi(f(k))
+		if e != nil {
+			return -1
+		}
+		return v
+	}
+	switch op {
+	case "settings":
+		s := Settings{Name: f("brand"), Title: f("title"), Desc: f("desc"), Keywords: f("keywords"), Notice: f("notice"), Popup: f("popup"), Contact: f("contact"), ICP: f("icp"), Logo: f("logo"), Maintenance: f("maintenance") != ""}
+		if s.Name == "" || len([]rune(s.Name)) > 10 || s.Title == "" || len([]rune(s.Title+" - "+s.Name)) > 32 || s.Desc == "" || len([]rune(s.Desc)) > 200 || s.Logo != "" && !strings.HasPrefix(s.Logo, "https://") {
+			return bad
+		}
+		return put(t, "settings", s)
+	case "api", "new":
+		items := definitions(t)
+		i := -1
+		for j, v := range items {
+			if v.ID == id {
+				i = j
+				break
+			}
+		}
+		if op == "new" {
+			if i >= 0 || !regexp.MustCompile("^[a-z][a-z0-9-]{1,30}$").MatchString(id) || len(items) >= 500 {
+				return bad
+			}
+			i = len(items)
+			items = append(items, API{ID: id, Icon: "↗"})
+		}
+		if i < 0 {
+			return bad
+		}
+		a := items[i]
+		a.Group = f("group")
+		a.Name = f("title")
+		a.Desc = f("desc")
+		a.Rank = num("rank")
+		a.Featured = f("featured") != ""
+		a.VIP = f("vip") != ""
+		a.Off = f("off") != ""
+		a.NoIndex = f("noindex") != ""
+		a.Keywords = f("keywords")
+		a.SEO = f("seo")
+		if a.Group == "" || len([]rune(a.Group)) > 14 || a.Name == "" || len([]rune(a.Name)) > 18 || a.Desc == "" || len([]rune(a.Desc)) > 200 || len([]rune(a.SEO)) > 19 || a.Rank < 0 || a.Rank > 10000 {
+			return bad
+		}
+		if a.Configurable() || op == "new" {
+			a.Endpoint = f("endpoint")
+			a.Param = f("param")
+			a.FieldPath = f("fieldpath")
+			a.Sample = f("sample")
+			a.Field = f("field")
+			if !endpointOK(a.Endpoint) || !regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$").MatchString(a.Param) || a.Field == "" || strings.ContainsAny(a.Sample, "'\r\n") {
+				return bad
+			}
+		}
+		if a.Endpoint != "" || a.TTL > 0 {
+			a.TTL = num("ttl")
+			if a.TTL < 0 || a.TTL > 86400 {
+				return bad
+			}
+		}
+		items[i] = a
+		return put(t, "catalog", items)
+	case "adjust":
+		u := read[User](t, "user:"+id)
+		n, e := strconv.Atoi(f("delta"))
+		days := num("days")
+		if u.Name == "" || e != nil || n < -1000000 || n > 1000000 || u.Balance+n < 0 || days < 0 || days > 3650 || f("reason") == "" {
+			return bad
+		}
+		if days > 0 {
+			if e := grant(&u, days, f("super") != ""); e != nil {
+				return e
+			}
+		}
+		u.Balance += n
+		if e := ledger(t, u, fmt.Sprintf("后台调整 %d 天 · %s", days, f("reason")), n); e != nil {
+			return e
+		}
+		return saveUser(t, u)
+	case "plan":
+		p := plans(t)
+		v := Plan{f("name"), num("days"), num("price"), f("super") != ""}
+		if v.Name == "" || len(v.Name) > 60 || v.Days < 1 || v.Days > 3650 || v.Price < 1 || v.Price > 1000000 {
+			return bad
+		}
+		for i, x := range p {
+			if x.Name == v.Name {
+				p[i] = v
+				return put(t, "plans", p)
+			}
+		}
+		if len(p) >= 16 {
+			return bad
+		}
+		return put(t, "plans", append(p, v))
+	case "cards":
+		c := Card{f("kind"), num("value")}
+		n := num("count")
+		if n < 1 || n > 100 || c.Value < 1 || c.Value > 1000000 || c.Type != "余额" && (c.Type != "VIP" && c.Type != "SVIP" || c.Value > 3650) {
+			return bad
+		}
+		for range n {
+			code := rand.Text()
+			if e := put(t, cardID(code), c); e != nil {
+				return e
+			}
+			*codes = append(*codes, code)
+		}
+		return nil
+	}
+	return bad
+}
+func (a API) Configurable() bool {
+	return a.Endpoint != "" || a.ID == "geo" || a.ID == "oil" || a.ID == "phone" || a.ID == "icp"
+}
+func (u User) KeyLimit() int {
+	if !u.VIP() {
+		return 1
+	}
+	if u.Super {
+		return 10
+	}
+	return 3
+}
+func (u User) Allows(k string) bool {
+	if u.Key == k {
+		return true
+	}
+	for i, v := range u.Keys {
+		if i+1 < u.KeyLimit() && v == k {
+			return true
+		}
+	}
+	return false
+}
+func keys(t *bolt.Tx, u User, op, k string) error {
+	if op == "addkey" && len(u.Keys)+1 < u.KeyLimit() {
+		v := rand.Text()
+		u.Keys = append(u.Keys, v)
+		if e := put(t, "key:"+v, u.Name); e != nil {
+			return e
+		}
+		return saveUser(t, u)
+	}
+	if op == "delkey" {
+		for i, v := range u.Keys {
+			if v == k {
+				u.Keys = append(u.Keys[:i], u.Keys[i+1:]...)
+				if e := t.Bucket([]byte("site")).Delete([]byte("key:" + k)); e != nil {
+					return e
+				}
+				return saveUser(t, u)
+			}
+		}
+	}
+	return fmt.Errorf("密钥额度不足或密钥不存在")
+}

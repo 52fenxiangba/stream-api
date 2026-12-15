@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"github.com/dchest/captcha"
 	bolt "go.etcd.io/bbolt"
 	"html/template"
 	"log"
@@ -15,26 +16,34 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"money": money}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"money": money, "offer": offer}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
+type Day struct {
+	Date string
+	Metrics
+}
 type Page struct {
-	Groups                  []string
-	Hot                     []API
-	Site                    Settings
-	Date                    string
-	Me                      User
-	Users                   []User
-	Orders                  []Order
-	Channels                map[string]string
-	Links                   []Link
-	Support                 int
-	Question, Token         string
-	Title, Desc, Base, Path string
-	Items                   []API
-	Item                    API
-	Total                   int
+	Plans                         []Plan
+	Audit, Wallet, Usage, Finance []string
+	Trend                         []Day
+	Peak                          int
+	Groups                        []string
+	Hot                           []API
+	Site                          Settings
+	Date                          string
+	Me                            User
+	Users                         []User
+	Orders                        []Order
+	Channels                      map[string]string
+	Links                         []Link
+	Support                       int
+	Question, Token               string
+	Title, Desc, Base, Path       string
+	Items                         []API
+	Item                          API
+	Total                         int
 }
 
 func page(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +117,7 @@ func main() {
 		log.Fatal(e)
 	}
 	m := http.NewServeMux()
+	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
 	for _, path := range []string{"/plans", "/login", "/register", "/member", "/admin", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
