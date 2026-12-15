@@ -136,6 +136,8 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
 	p.Links = scan[Link](t, "link:")
 	switch p.Path {
+	case "/plans":
+		p.Title = "会员套餐"
 	case "/login":
 		p.Title = "登录"
 	case "/register":

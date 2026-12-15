@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"sort"
 	"time"
 )
 
@@ -18,6 +20,9 @@ var env = os.Getenv
 var base = env("SITE_URL")
 
 type Page struct {
+	Groups                  []string
+	Hot                     []API
+	Site                    Settings
 	Date                    string
 	Me                      User
 	Users                   []User
@@ -45,8 +50,24 @@ func page(w http.ResponseWriter, r *http.Request) {
 				p.Item = a
 				p.Title = a.Name + "接口"
 				p.Desc = a.Desc
+				if a.SEO != "" {
+					p.Title = a.SEO
+				}
 			}
 		}
+		p.Site = settings(t)
+		if p.Path == "/" {
+			p.Title = p.Site.Title
+			p.Desc = p.Site.Desc
+		}
+		for _, a := range p.Items {
+			if !slices.Contains(p.Groups, a.Group) {
+				p.Groups = append(p.Groups, a.Group)
+			}
+		}
+		p.Hot = append([]API(nil), p.Items...)
+		sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
+		p.Hot = p.Hot[:min(4, len(p.Hot))]
 		populate(t, r, &p)
 		return nil
 	})
@@ -87,7 +108,7 @@ func main() {
 		log.Fatal(e)
 	}
 	m := http.NewServeMux()
-	for _, path := range []string{"/login", "/register", "/member", "/admin", "/admin/login", "/sponsor"} {
+	for _, path := range []string{"/plans", "/login", "/register", "/member", "/admin", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
