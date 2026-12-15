@@ -1,0 +1,200 @@
+package main
+
+import (
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"net/url"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+)
+
+type Device struct {
+	ID, Agent, Since string
+	Current          bool
+}
+type Advert struct {
+	Slot, Title, Link, Start, End string
+	Enabled                       bool
+}
+
+func (a Advert) State() string {
+	if !a.Enabled {
+		return "未启用"
+	}
+	d := today()
+	if d < a.Start {
+		return "待投放"
+	}
+	if d > a.End {
+		return "已到期"
+	}
+	return "投放中"
+}
+
+type SpiderDay struct {
+	Day               string
+	Home, Docs, Other int
+}
+
+func (s SpiderDay) Total() int { return s.Home + s.Docs + s.Other }
+
+type Business struct {
+	Promo                                        Campaign
+	Credit, Successes, IndexedPaths, SpiderTotal int
+	FirstEligible                                bool
+	Missions                                     Tasks
+	Sessions                                     []Device
+	Logins, RuntimeInfo                          []string
+	Ad                                           Advert
+	Slots                                        []Advert
+	Crawls                                       []SpiderDay
+}
+
+func deviceLabel(r *http.Request) string {
+	s := []rune(strings.Join(strings.Fields(r.UserAgent()), " "))
+	if len(s) == 0 {
+		return "未知客户端"
+	}
+	return string(s[:min(128, len(s))])
+}
+func devices(u User, current string) []Device {
+	lock.Lock()
+	defer lock.Unlock()
+	var out []Device
+	for k, v := range tickets {
+		if v.value == "session:"+u.Name+":"+u.Revision && v.device.ID != "" && v.expires > time.Now().Unix() {
+			d := v.device
+			d.Current = k == current
+			out = append(out, d)
+		}
+	}
+	slices.SortFunc(out, func(a, b Device) int { return strings.Compare(b.Since, a.Since) })
+	return out
+}
+func businessAction(t *bolt.Tx, u User, r *http.Request, op string) error {
+	f := r.PostFormValue
+	bad := fmt.Errorf("请核对权限和提交内容")
+	switch op {
+	case "vip-day", "missions":
+		return taskAction(t, u, op)
+	case "revoke-device":
+		id := f("id")
+		if id == "" {
+			return bad
+		}
+		lock.Lock()
+		defer lock.Unlock()
+		for k, v := range tickets {
+			if k != cookie(r) && v.device.ID == id && v.value == "session:"+u.Name+":"+u.Revision {
+				t.OnCommit(func() { lookup(k, true) })
+				return nil
+			}
+		}
+		return fmt.Errorf("设备已下线或不可移除")
+	}
+	if !u.Admin {
+		return bad
+	}
+	if op == "campaigns" {
+		return saveCampaign(t, r)
+	}
+	if op == "adverts" {
+		a := Advert{f("slot"), strings.TrimSpace(f("title")), strings.TrimSpace(f("link")), f("start"), f("end"), f("enabled") != ""}
+		if a.Slot != "home" && a.Slot != "docs" {
+			return bad
+		}
+		if a.Enabled || a.Title != "" || a.Link != "" {
+			link, e := url.Parse(a.Link)
+			if e != nil || link.Scheme != "https" || link.Hostname() == "" || link.User != nil || len(a.Link) > 1024 || a.Title == "" || len([]rune(a.Title)) > 60 || !validPeriod(a.Start, a.End) {
+				return fmt.Errorf("请填写标题、HTTPS 链接和有效日期范围")
+			}
+		}
+		return put(t, "advert:"+a.Slot, a)
+	}
+	return bad
+}
+func (o Order) Exception() string {
+	switch {
+	case o.Refund == "退款待核对":
+		return o.Refund
+	case o.Paid && o.Trade == "":
+		return "缺少渠道流水"
+	case !o.Paid && o.CheckoutFailed:
+		return "下单失败"
+	case !o.Paid && o.Created <= time.Now().In(zone).Add(-30*time.Minute).Format(time.DateTime):
+		return "超时未支付"
+	}
+	return ""
+}
+func spiderVisit(t *bolt.Tx, p Page) error {
+	d := today()
+	k := "spider:" + d
+	s := read[SpiderDay](t, k)
+	switch {
+	case p.Path == "/":
+		s.Home++
+	case p.Item.ID != "":
+		s.Docs++
+	default:
+		s.Other++
+	}
+	return put(t, k, s)
+}
+func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
+	if p.Path == "/" || p.Item.ID != "" {
+		slot := "home"
+		if p.Item.ID != "" {
+			slot = "docs"
+		}
+		a := read[Advert](t, "advert:"+slot)
+		if a.State() == "投放中" {
+			p.Ad = a
+		}
+	}
+	if p.Path == "/member" && p.Me.Name != "" {
+		n := p.Me.Name
+		p.Missions, p.Successes = tasks(t, n)
+		p.Credit = read[int](t, "vip-credit:"+n)
+		p.FirstEligible = !read[bool](t, "first-paid:"+n)
+		p.Sessions = devices(p.Me, cookie(r))
+		p.Logins = read[[]string](t, "login-history:"+n)
+		p.Promo = read[Campaign](t, "campaign")
+	}
+	if !p.Me.Admin || p.Path != "/admin" {
+		return
+	}
+	switch p.Tab {
+	case "campaigns":
+		p.Promo = read[Campaign](t, "campaign")
+	case "adverts":
+		for _, slot := range []string{"home", "docs"} {
+			a := read[Advert](t, "advert:"+slot)
+			a.Slot = slot
+			p.Slots = append(p.Slots, a)
+		}
+	case "spiders":
+		p.IndexedPaths = len(indexPages(t))
+		for i := 0; i < 14; i++ {
+			d := dateAgo(i)
+			s := read[SpiderDay](t, "spider:"+d)
+			s.Day = d
+			p.SpiderTotal += s.Total()
+			p.Crawls = append(p.Crawls, s)
+		}
+	case "environment":
+		p.RuntimeInfo = []string{runtime.GOOS + " / " + runtime.GOARCH + " · " + runtime.Version(), fmt.Sprintf("数据库 %.2f MiB", float64(t.Size())/1048576)}
+		for _, item := range []struct {
+			label string
+			ok    bool
+		}{{"站点 HTTPS", strings.HasPrefix(base, "https://")}, {"自动备份", env("AUTO_BACKUP") == "1"}, {"自动查单", env("AUTO_RECONCILE") == "1"}, {"百度推送令牌", env("BAIDU_TOKEN") != ""}, {"易支付", ready("epay")}, {"支付宝", ready("alipay")}, {"微信", ready("wx")}} {
+			state := "未启用或配置不完整"
+			if item.ok {
+				state = "已配置"
+			}
+			p.RuntimeInfo = append(p.RuntimeInfo, item.label+" · "+state)
+		}
+	}
+}

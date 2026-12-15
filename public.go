@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var updated = "2026-12-15"
+var updated = "2026-12-16"
 
 func robots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")

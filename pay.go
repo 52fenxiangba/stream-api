@@ -28,6 +28,8 @@ import (
 )
 
 type Order struct {
+	Bonus, FirstOffer                        int
+	CheckoutFailed                           bool
 	Refund                                   string
 	ID, Owner, Kind, Channel, Created, Trade string
 	Amount                                   int
@@ -124,12 +126,24 @@ func checkout(w http.ResponseWriter, r *http.Request, u User) {
 	o := Order{ID: rand.Text(), Owner: u.Name, Kind: f("kind"), Channel: c, Created: now, Amount: amount * 100}
 	notify := base + "/notify/" + c
 	subject := "溪流API" + o.Kind
-	fail := func() { http.Error(w, "下单失败，请检查商户配置或稍后重试", 502) }
+	fail := func() {
+		_ = db.Update(func(t *bolt.Tx) error {
+			key := "order:" + o.ID
+			v := read[Order](t, key)
+			if v.ID == "" || v.Paid {
+				return nil
+			}
+			v.CheckoutFailed = true
+			return put(t, key, v)
+		})
+		http.Error(w, "下单失败，请检查商户配置或稍后重试", 502)
+	}
 	if err := db.Update(func(t *bolt.Tx) error {
 		cfg := channelPolicy(t, c)
 		if cfg.Off || amount < cfg.Min || amount > cfg.Max {
 			return errChannel
 		}
+		o.promotion(read[Campaign](t, "campaign"))
 		if e := indexOrder(t, o); e != nil {
 			return e
 		}
@@ -264,8 +278,11 @@ func settle(c, id, trade, amount string) error {
 			if u.Name == "" {
 				return invalid
 			}
+			if e := o.credit(t); e != nil {
+				return e
+			}
 			u.Balance += o.Amount
-			if e := ledger(t, u, "充值 "+o.ID, o.Amount); e != nil {
+			if e := ledger(t, u, "充值 "+o.ID+fmt.Sprintf(" · 会员赠金 ¥%s", money(o.Bonus)), o.Amount); e != nil {
 				return e
 			}
 			if e := saveUser(t, u); e != nil {

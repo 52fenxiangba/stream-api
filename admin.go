@@ -32,12 +32,14 @@ var adminMenu = []menuItem{
 	{"staff", "管理员权限", "人员权限", "M3 4h18v16H3z M8 12l3 3 5-6"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
 	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
+	{"campaigns", "充值与折扣", "", "M3 6h18v12H3z M12 6v12 M3 10h18"},
 	{"promos", "促销与优惠码", "", "M3 4h18v16H3z M8 16l8-8"},
 	{"payouts", "提现审核", "", "M3 5h18v14H3z M7 12h10"},
 	{"support", "工单与消息", "", "M3 4h18v13H8l-5 4z"},
 	{"cards", "卡密生成", "", "M2 5h20v14H2z M2 10h20M6 15h4"},
 	{"channels", "支付渠道", "", "M3 5h18v14H3z M3 10h18"},
 	{"orders", "订单管理", "", "M5 3h14v18l-4-2-3 2-3-2-4 2z M9 8h6M9 13h6"},
+	{"exceptions", "支付异常", "", "M12 3L2 21h20z M12 9v5 M12 16v2"},
 	{"reports", "账单对账", "", "M3 5h18v14H3z M3 10h18M9 10v9"},
 	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
@@ -46,6 +48,9 @@ var adminMenu = []menuItem{
 	{"posts", "资讯与教程", "", "M4 3h16v18H4z M8 8h8M8 13h6"},
 	{"baidu", "百度推送", "", "M4 12h16M14 6l6 6-6 6"},
 	{"seo", "SEO 管理", "", "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6"},
+	{"adverts", "广告排期", "", "M3 8h6l10-4v16L9 16H3z M9 8v8"},
+	{"spiders", "SEO 数据中心", "", "M3 20h18 M5 17v-5 M12 17V4 M19 17V8"},
+	{"environment", "运行环境", "", "M3 4h18v13H3z M12 17v4 M7 21h10"},
 	{"backup", "备份与升级", "", "M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"},
 }
 
@@ -94,6 +99,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		portalPage(t, r, &p)
 		upstreamPage(t, &p)
 		deliveryPage(t, &p)
+		businessPage(t, r, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -140,7 +146,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 			p.Plans = plans(t)
 		case "links":
 			p.Links = scan[Link](t, "link:")
-		case "orders":
+		case "orders", "exceptions":
 			orderPage(t, r, &p)
 		case "finance":
 			p.Finance = read[[]string](t, "finance")
@@ -184,6 +190,10 @@ func adminReturn(op string) string {
 		return "/admin/submissions"
 	case "secrets", "delivery":
 		return "/admin/delivery"
+	case "campaigns", "adverts":
+		return "/admin/" + op
+	case "revoke-device":
+		return "/member"
 	case "sources":
 		return "/admin/sources"
 	case "compare":

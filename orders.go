@@ -18,6 +18,18 @@ func indexOrder(t *bolt.Tx, o Order) error {
 	return nil
 }
 func migrate(t *bolt.Tx) error {
+	if !read[bool](t, "first-migration") {
+		for _, o := range scan[Order](t, "order:") {
+			if o.Paid && o.Kind == "充值" {
+				if e := put(t, "first-paid:"+o.Owner, true); e != nil {
+					return e
+				}
+			}
+		}
+		if e := put(t, "first-migration", true); e != nil {
+			return e
+		}
+	}
 	if read[bool](t, "order-index-v1") {
 		return nil
 	}
@@ -67,6 +79,10 @@ func orderPage(t *bolt.Tx, r *http.Request, p *Page) {
 		k, _ = c.Prev()
 	}
 	for i := 0; strings.HasPrefix(string(k), prefix); k, _ = c.Prev() {
+		o := read[Order](t, "order:"+read[string](t, string(k)))
+		if p.Tab == "exceptions" && o.Exception() == "" {
+			continue
+		}
 		i++
 		if i <= (n-1)*20 {
 			continue
@@ -75,7 +91,7 @@ func orderPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Next = n + 1
 			break
 		}
-		o := read[Order](t, "order:"+read[string](t, string(k)))
+
 		if o.Owner == p.Me.Name || p.Me.Admin && p.Path == "/admin" {
 			p.Orders = append(p.Orders, o)
 		}
@@ -104,6 +120,16 @@ func beginRefund(t *bolt.Tx, o *Order) error {
 		u := read[User](t, "user:"+o.Owner)
 		if u.Balance < o.Amount {
 			return fmt.Errorf("可退余额不足")
+		}
+		if o.Bonus > 0 {
+			k := "vip-credit:" + o.Owner
+			v := read[int](t, k)
+			if v < o.Bonus {
+				return fmt.Errorf("会员赠金不足，无法收回")
+			}
+			if e := put(t, k, v-o.Bonus); e != nil {
+				return e
+			}
 		}
 		u.Balance -= o.Amount
 		if e := ledger(t, u, "退款冻结 "+o.ID, -o.Amount); e != nil {

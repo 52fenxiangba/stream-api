@@ -1,0 +1,44 @@
+{{define "business"}}
+{{if eq .Tab "campaigns"}}
+<article><small>会员运营</small><h2>充值与折扣</h2>
+<form action="/action" method="post">
+<label class="wide">充值档位 · 充值元数 + 会员赠金元数<textarea name="tiers" placeholder="30+2  100+15  300+60" maxlength="256">{{.Promo.Tiers}}</textarea></label>
+<p class="wide">空格或换行分隔，最多 12 档。赠金不超过本金，留空取消档位。用户也可输入其他金额。</p>
+<label>首充加赠比例 %<input name="first" type="number" min="0" max="100" value="{{.Promo.First}}" required></label>
+<label>套餐减价比例 %<input name="off" type="number" min="0" max="90" value="{{.Promo.Off}}" required></label>
+<label>减价开始<input name="start" type="date" value="{{.Promo.Start}}"></label>
+<label>减价截止<input name="end" type="date" value="{{.Promo.End}}"></label>
+{{template "captcha" .}}<button name="op" value="campaigns">保存活动</button></form></article>
+<article><small>结算规则</small><h2>{{if .Promo.Active}}套餐优惠中{{else}}当前无套餐折扣{{end}}</h2>
+{{range .Promo.Options}}<p>充 ¥{{.Yuan}}　赠 ¥{{.Gift}}</p>{{end}}
+<p>首充按首次成功入账计算，叠加档位赠金。赠金仅限购买会员，退款前需足额收回。</p><p>套餐减价按北京时间含首尾两天，优惠后可用优惠码。比例设为 0 即关闭。</p></article>
+{{else if eq .Tab "adverts"}}
+{{range .Slots}}<article><small>{{.State}}</small><h2>{{if eq .Slot "home"}}首页推荐{{else}}接口文档推荐{{end}}</h2>
+<form action="/action" method="post"><input type="hidden" name="slot" value="{{.Slot}}">
+<label class="wide">广告文案<input name="title" maxlength="60" value="{{.Title}}"></label>
+<label class="wide">投放链接<input type="url" name="link" placeholder="https://" value="{{.Link}}"></label>
+<label>上线日期<input type="date" name="start" value="{{.Start}}"></label>
+<label>最后展示日<input type="date" name="end" value="{{.End}}"></label>
+<label><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> 启用排期</label>
+{{template "captcha" $}}<button name="op" value="adverts">保存广告位</button></form></article>{{end}}
+{{else if eq .Tab "exceptions"}}
+<article><small>渠道核对</small><h2>待排查订单</h2><p>列出下单失败、超过 30 分钟未支付、缺少流水及退款待核对的订单。超时可能是用户放弃支付。查单会按渠道结果更新状态。</p><a href="/admin/orders">查看全部订单 →</a></article>
+{{range .Orders}}<article><small>{{.Created}} · {{.Channel}}</small><h2>{{.Exception}}</h2><p>{{.Owner}} · {{.Kind}} ¥{{money .Amount}}</p><code>{{.ID}}</code>
+<form action="/action" method="post"><input type="hidden" name="origin" value="exceptions"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="check">渠道查单与核对</button></form></article>{{else}}<article><h2>暂无异常订单</h2></article>{{end}}
+{{if .Prev}}<a href="?page={{.Prev}}">上一页</a>{{end}}{{if .Next}}<a href="?page={{.Next}}">下一页</a>{{end}}
+{{else if eq .Tab "spiders"}}
+<article><small>近 14 天 · 百度蜘蛛</small><h2>{{.SpiderTotal}} 次页面访问</h2><p>按 User-Agent 中的 Baiduspider 统计，身份未经验证。访问量不能代表收录量。</p><p>站点地图共 {{.IndexedPaths}} 个地址</p><a href="/admin/baidu">查看推送记录 →</a></article>
+<article><h2>每日明细</h2>{{range .Crawls}}<details><summary>{{.Day}}　{{.Total}} 次</summary>首页 {{.Home}} · 接口文档 {{.Docs}} · 其他 {{.Other}}</details>{{end}}</article>
+{{else if eq .Tab "environment"}}
+<article><small>服务自检</small><h2>运行环境</h2>{{range .RuntimeInfo}}<p>{{.}}</p>{{end}}<small>仅检查本机配置，未请求外部服务。</small></article>
+<article><h2>宝塔首次安装</h2><p>解压 Linux amd64 包后，先在服务器终端检查依赖、空间、端口和文件校验值。</p><code>bash install.sh --check</code><p>新装使用向导确认端口和 HTTPS 域名。</p><code>bash install.sh --wizard</code><p>已有实例请先备份，按运行手册升级。</p><a href="/admin/backup">备份与升级 →</a></article>
+{{end}}{{end}}
+{{define "memberBusiness"}}
+{{if not .Me.Admin}}<article><small>{{.Missions.Badge}} · {{.Missions.XP}} 成长值</small><h2>每日任务</h2>
+<p>今日成功调用 {{.Successes}} 次。达到 1、5、10 次各得 5 积分和 5 成长值，每 100 成长值升级，最高皇冠。</p>
+<p>已领 {{.Missions.Claimed}} 次及以下档位 · 可用 {{.Points}} 积分</p>
+<form action="/action" method="post">{{template "captcha" .}}<button name="op" value="missions">领取已完成任务</button><button name="op" value="vip-day" {{if lt .Points 100}}disabled{{end}}>100 积分换 1 天普通 VIP</button></form></article>{{end}}
+<article><h2>登录设备</h2>{{range .Sessions}}<details><summary>{{if .Current}}当前设备{{else}}其他设备{{end}} · {{.Since}}</summary><p>{{.Agent}}</p>
+{{if not .Current}}<form action="/action" method="post"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="revoke-device">退出该设备</button></form>{{end}}</details>{{else}}暂无设备信息{{end}}
+<details><summary>最近登录记录</summary>{{range .Logins}}<p>{{.}}</p>{{else}}暂无记录{{end}}</details></article>
+{{end}}

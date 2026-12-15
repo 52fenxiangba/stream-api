@@ -43,7 +43,7 @@ func grant(u *User, days int, super bool, tier Perks) error {
 	return nil
 }
 func buy(t *bolt.Tx, u User, r *http.Request) error {
-	p := plans(t)
+	p := salePlans(t)
 	idx, e := strconv.Atoi(r.PostFormValue("plan"))
 	if e != nil || idx < 0 || idx >= len(p) {
 		return fmt.Errorf("套餐不存在")
@@ -55,6 +55,16 @@ func buy(t *bolt.Tx, u User, r *http.Request) error {
 	v.Price, e = discount(t, r.PostFormValue("coupon"), u.Name, v.Price)
 	if e != nil {
 		return e
+	}
+	key := "vip-credit:" + u.Name
+	credit := read[int](t, key)
+	used := min(credit, v.Price)
+	if used > 0 {
+		if e := put(t, key, credit-used); e != nil {
+			return e
+		}
+		v.Price -= used
+		v.Name += " · 抵扣 ¥" + money(used)
 	}
 	if u.Balance < v.Price {
 		return fmt.Errorf("余额不足，请先充值")

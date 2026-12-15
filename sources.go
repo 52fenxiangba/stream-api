@@ -282,6 +282,11 @@ func source(a API, q string) (any, int) {
 					return analysisResult(a.ID, q)
 				}
 			}
+			for _, tool := range seriesTools {
+				if tool.ID == a.ID {
+					return seriesResult(tool, q)
+				}
+			}
 			for _, tool := range libraryTools {
 				if tool.ID == a.ID {
 					return libraryResult(tool, q)

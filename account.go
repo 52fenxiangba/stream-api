@@ -50,6 +50,7 @@ func (u User) Expiry() string {
 
 type Link struct{ Name, URL string }
 type ticket struct {
+	device  Device
 	value   string
 	expires int64
 }
@@ -72,7 +73,7 @@ func issue(v string, seconds int64) string {
 		}
 	}
 	k := rand.Text()
-	tickets[k] = ticket{v, now + seconds}
+	tickets[k] = ticket{value: v, expires: now + seconds}
 	return k
 }
 func lookup(k string, consume bool) string {
@@ -145,7 +146,7 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
 
 	p.Sent = r.URL.Query().Get("sent") == "1"
-	p.Plans = plans(t)
+	p.Plans = salePlans(t)
 	p.Me = current(t, r)
 	verificationPage(t, r, p)
 	if p.Me.Name != "" && p.Path == "/member" {
@@ -302,6 +303,9 @@ func action(w http.ResponseWriter, r *http.Request) {
 					return fmt.Errorf("invalid")
 				}
 			}
+			if e := event(t, "login-history:"+name, op+" · "+deviceLabel(r)); e != nil {
+				return e
+			}
 			return event(t, "audit", op+" · "+name)
 		}) != nil {
 			bad("验证码无效、已过期或账号状态已变更")
@@ -312,6 +316,11 @@ func action(w http.ResponseWriter, r *http.Request) {
 			bad("服务繁忙")
 			return
 		}
+		lock.Lock()
+		sess := tickets[sid]
+		sess.device = Device{ID: rand.Text(), Agent: deviceLabel(r), Since: stamp()}
+		tickets[sid] = sess
+		lock.Unlock()
 		lookup(cookie(r), true)
 		http.SetCookie(w, &http.Cookie{Name: "stream", Value: sid, Path: "/", Secure: strings.HasPrefix(base, "https://"), HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 43200})
 		goTo(u.Landing())
@@ -324,6 +333,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 	if u.Admin && (op == "refund" || op == "check") {
 		if e := reconcile(r); e != nil {
 			bad(e.Error())
+			return
+		}
+		if f("origin") == "exceptions" {
+			goTo("/admin/exceptions")
 			return
 		}
 		goTo(adminReturn(op))
@@ -413,6 +426,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "campaigns", "adverts", "missions", "vip-day", "revoke-device":
+			return businessAction(t, u, r, op)
 		case "compare", "menu-style", "exchange-points", "notify-settings", "readall":
 			return portalAction(t, u, r, op)
 		case "post":

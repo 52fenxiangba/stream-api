@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Business
 	DeliveryPage
 	SourcePage
 	Portal
@@ -108,6 +109,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		platformPage(t, &p)
 		growthPage(t, r, &p)
 		portalPage(t, r, &p)
+		businessPage(t, r, &p)
 		return nil
 	})
 
@@ -134,6 +136,11 @@ func page(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("id") != "" && p.Item.ID == "" {
 		http.NotFound(w, r)
 		return
+	}
+	if r.Method == "GET" && strings.Contains(strings.ToLower(r.UserAgent()), "baiduspider") && (p.Path == "/" || p.Item.ID != "" && !p.Item.NoIndex || p.Article.Slug != "" || p.Category != "" || p.Lesson.ID != "" || p.Path == "/ranking" || p.Path == "/guide" || p.Path == "/status") {
+		if err := db.Update(func(t *bolt.Tx) error { return spiderVisit(t, p) }); err != nil {
+			log.Print(err)
+		}
 	}
 	if e := tpl.ExecuteTemplate(w, "index.html", p); e != nil {
 		log.Print(e)

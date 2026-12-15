@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const releaseVersion = "1.8.0"
+const releaseVersion = "1.9.0"
 
 type Perks struct {
 	Name                      string
