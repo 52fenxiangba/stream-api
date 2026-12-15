@@ -20,6 +20,22 @@ func TestRenderedPages(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
+	if os.Getenv("TEST_AUTH") == "1" {
+		mockSMS(t)
+		t.Setenv("SMTP_USER", "review@example.org")
+		t.Setenv("SMTP_PASS", "fixture")
+		t.Setenv("SMTP_HOST", "smtp.invalid")
+		if e := db.Update(func(tx *bolt.Tx) error {
+			a := read[User](tx, "user:admin")
+			a.Email = "admin@example.org"
+			if e := saveUser(tx, a); e != nil {
+				return e
+			}
+			return put(tx, "verification-modes", map[string]string{"admin-login": "email", "login": "sms", "register": "sms", "recover": "email"})
+		}); e != nil {
+			t.Fatal(e)
+		}
+	}
 	sid := issue("session:admin", 600)
 	if theme := os.Getenv("TEST_THEME"); theme == "journal" || theme == "forest" || theme == "sunset" {
 		if e := db.Update(func(tx *bolt.Tx) error {

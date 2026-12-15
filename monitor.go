@@ -93,6 +93,9 @@ func observe(t *bolt.Tx, id string, status int, elapsed int64) error {
 	if status != 200 && status < 500 {
 		return nil
 	}
+	if e := recordSample(t, id, status); e != nil {
+		return e
+	}
 	key := "health:" + id
 	v := read[Health](t, key)
 	failed := v.Failures >= 3

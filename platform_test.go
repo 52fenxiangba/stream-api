@@ -193,7 +193,7 @@ func TestCategoryAndVerification(t *testing.T) {
 	}
 	db.View(func(tx *bolt.Tx) error {
 		rows := categories(tx, definitions(tx))
-		if rows[0].Name != "计量" || rows[0].Count != 16 {
+		if rows[0].Name != "计量" || rows[0].Count != 36 {
 			t.Error(rows)
 		}
 		f.Set("ref", read[Verification](tx, "verify:alice").Ref)

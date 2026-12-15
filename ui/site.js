@@ -118,11 +118,17 @@ choices.forEach((button,index)=>button.onclick=()=>{
 
 const mailForm=document.querySelector('#email form')
 if(mailForm){
- const key='verify:'+location.pathname
- mailForm.addEventListener('submit',()=>{try{sessionStorage.setItem(key,mailForm.elements.email.value)}catch{}})
+ for(const field of ['name','phone','email']){
+ const input=mailForm.elements.namedItem(field)
+ if(!input)continue
+ const key='verify:'+location.pathname+':'+field
+ mailForm.addEventListener('submit',()=>{try{sessionStorage.setItem(key,input.value)}catch{}})
  if(new URLSearchParams(location.search).get('sent')==='1'){
- try{const value=sessionStorage.getItem(key);sessionStorage.removeItem(key)
- if(value)for(const el of document.querySelectorAll('input[name=email]'))el.value=value
+ try{
+ const value=sessionStorage.getItem(key)
+ sessionStorage.removeItem(key)
+ if(value)for(const el of document.querySelectorAll('.verifySteps input[name="'+field+'"],#email input[name="'+field+'"],#email + article input[name="'+field+'"]'))el.value=value
  }catch{}
+ }
  }
 }

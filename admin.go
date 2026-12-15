@@ -24,7 +24,9 @@ var adminMenu = []menuItem{
 	{"feedback", "评价与反馈", "", "M3 4h18v13H9l-6 4z M7 9h10M7 13h6"},
 	{"health", "服务监控", "", "M2 12h6l3-8 4 16 3-8h4"},
 	{"transfer", "批量导入导出", "", "M3 7h18l-5-5M21 17H3l5 5"},
+	{"menu", "菜单样式", "", "M3 6h18M3 12h18M3 18h18"},
 	{"appearance", "首页模板", "", "M3 3h18v18H3z M3 10h18M10 10v11"},
+	{"auth", "验证码设置", "身份验证", "M12 3l9 4v5q0 6-9 10-9-4-9-10V7z M8 12l3 3 5-6"},
 	{"staff", "管理员权限", "人员权限", "M3 4h18v16H3z M8 12l3 3 5-6"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
 	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
@@ -34,6 +36,7 @@ var adminMenu = []menuItem{
 	{"cards", "卡密生成", "", "M2 5h20v14H2z M2 10h20M6 15h4"},
 	{"channels", "支付渠道", "", "M3 5h18v14H3z M3 10h18"},
 	{"orders", "订单管理", "", "M5 3h14v18l-4-2-3 2-3-2-4 2z M9 8h6M9 13h6"},
+	{"reports", "账单对账", "", "M3 5h18v14H3z M3 10h18M9 10v9"},
 	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
 	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
@@ -85,6 +88,8 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		commercePage(t, &p)
 		platformPage(t, &p)
 		growthPage(t, r, &p)
+		verificationPage(t, r, &p)
+		portalPage(t, r, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -173,6 +178,12 @@ func adminReturn(op string) string {
 		return "/admin/staff"
 	case "review":
 		return "/admin/submissions"
+	case "compare":
+		return "/admin/reports"
+	case "menu-style":
+		return "/admin/menu"
+	case "authsettings":
+		return "/admin/auth"
 	case "channel":
 		return "/admin/channels"
 	case "bulk":

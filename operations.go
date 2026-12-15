@@ -182,7 +182,8 @@ func maintenanceLoop() {
 
 var snapshotLock sync.Mutex
 
-func snapshot(dir string, daily bool) error {
+func snapshot(dir string, daily bool) error { return makeSnapshot(dir, daily, false) }
+func makeSnapshot(dir string, daily, verify bool) error {
 	snapshotLock.Lock()
 	defer snapshotLock.Unlock()
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -213,6 +214,15 @@ func snapshot(dir string, daily bool) error {
 	}
 	if e = os.Rename(f.Name(), name); e != nil {
 		return e
+	}
+	if verify {
+		msg, err := drill(dir, filepath.Base(name))
+		if err != nil {
+			return fmt.Errorf("升级已中止，快照演练失败")
+		}
+		if err = db.Update(func(t *bolt.Tx) error { return event(t, "checks", msg) }); err != nil {
+			return err
+		}
 	}
 	if daily {
 		files, _ := filepath.Glob(filepath.Join(dir, "stream-????-??-??.db"))
@@ -303,7 +313,7 @@ func changeVersion(op string) error {
 		defer os.Remove(next)
 		msg = "已安装校验版本，等待重启"
 	}
-	if e = snapshot("backups", false); e != nil {
+	if e = makeSnapshot("backups", false, true); e != nil {
 		return e
 	}
 	if e = installProgram(path, next, op == "upgrade"); e != nil {

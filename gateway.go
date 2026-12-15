@@ -313,6 +313,11 @@ func call(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, status, data)
 }
 func event(t *bolt.Tx, key, line string) error {
+	if n, ok := strings.CutPrefix(key, "mail:"); ok {
+		if e := markUnread(t, n); e != nil {
+			return e
+		}
+	}
 	lines := read[[]string](t, key)
 	lines = append([]string{time.Now().In(zone).Format(time.DateTime) + " · " + line}, lines...)
 	return put(t, key, lines[:min(100, len(lines))])

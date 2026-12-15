@@ -45,6 +45,9 @@ func profileAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 		if v.Role != "" && !v.Staff() {
 			return bad
 		}
+		if via := modes(t)[loginScene(v)]; via != "" && v.destination(via) == "" {
+			return fmt.Errorf("请先绑定目标登录方式")
+		}
 		v.Revision = rand.Text()
 		return saveUser(t, v)
 	case "profile":
@@ -55,11 +58,12 @@ func profileAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 			return bad
 		}
 	case "bind":
-		addr := address(f("email"))
-		if !mailOn() || u.Staff() || u.Email != "" || !passwordOK(u, f("pass")) || !verifyMail("bind:"+u.Name, addr, f("code")) {
+		via := f("via")
+		addr := contact(via, r)
+		if !configured(via) || addr == "" || u.destination(via) != "" || !passwordOK(u, f("pass")) || !verifyMail("bind:"+u.Name, addr, f("code")) {
 			return bad
 		}
-		if err := attachEmail(t, &u, addr); err != nil {
+		if err := attachContact(t, &u, via, addr); err != nil {
 			return err
 		}
 	default:
@@ -74,7 +78,7 @@ func attachEmail(t *bolt.Tx, u *User, addr string) error {
 	u.Email = addr
 	return put(t, "email:"+addr, u.Name)
 }
-func mailOn() bool { return env("SMTP_HOST") != "" }
+
 func address(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	if len(s) > 254 || strings.ContainsAny(s, "\r\n<>") {
@@ -98,6 +102,9 @@ var pins = map[string]mailPin{}
 var sendPin = deliverPin
 
 func deliverPin(to, code string) error {
+	return deliverMessage(to, "Stream API verification", fmt.Sprintf("溪流 API 验证码 %s，5 分钟内有效。请勿转发。如非本人操作，请忽略。", code))
+}
+func deliverMessage(to, subject, body string) error {
 	host, user, pass := env("SMTP_HOST"), env("SMTP_USER"), env("SMTP_PASS")
 	from := address(env("SMTP_FROM"))
 	if from == "" {
@@ -132,14 +139,20 @@ func deliverPin(to, code string) error {
 	if e != nil {
 		return e
 	}
-	if _, e = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: Stream API verification\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n溪流 API 验证码 %s，5 分钟内有效。请勿转发。如非本人操作，请忽略。\r\n", from, to, code); e != nil {
+	if _, e = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n", from, to, subject, body); e != nil {
 		return e
 	}
 	return w.Close()
 }
 func requestMail(purpose, addr string) error {
-	if !mailOn() || addr == "" {
-		return fmt.Errorf("请检查邮箱或邮件服务配置")
+	send := sendPin
+	ready := mailOn()
+	if phonePattern.MatchString(addr) {
+		ready = smsOn()
+		send = sendSMS
+	}
+	if !ready || addr == "" {
+		return fmt.Errorf("请检查验证码渠道配置")
 	}
 	now := time.Now()
 	key := purpose + "|" + addr
@@ -161,13 +174,13 @@ func requestMail(purpose, addr string) error {
 	code := fmt.Sprintf("%06d", x)
 	pins[key] = mailPin{code, now.Add(5 * time.Minute), 5}
 	pinMu.Unlock()
-	if e = sendPin(addr, code); e != nil {
+	if e = send(addr, code); e != nil {
 		pinMu.Lock()
 		if pins[key].Code == code {
 			delete(pins, key)
 		}
 		pinMu.Unlock()
-		return fmt.Errorf("验证码投递失败，请检查 SMTP 配置")
+		return fmt.Errorf("验证码投递失败，请检查渠道配置")
 	}
 	return nil
 }
@@ -188,14 +201,14 @@ func verifyMail(purpose, addr, code string) bool {
 	}
 	return ok
 }
-func recoverPassword(t *bolt.Tx, addr, code, pass string) error {
-	bad := fmt.Errorf("请检查验证码、已绑定邮箱及密码，管理账号不支持邮箱重置")
-	if !mailOn() || addr == "" || len(pass) < 10 || len(pass) > 128 || !verifyMail("recover", addr, code) {
+func recoverPassword(t *bolt.Tx, via, addr, code, pass string) error {
+	bad := fmt.Errorf("请检查验证码、已绑定联系方式及密码，管理账号不支持自助重置")
+	if !configured(via) || modes(t)["recover"] != via || addr == "" || len(pass) < 10 || len(pass) > 128 || !verifyMail("recover", addr, code) {
 		return bad
 	}
-	name := read[string](t, "email:"+addr)
+	name := read[string](t, via+":"+addr)
 	v := read[User](t, "user:"+name)
-	if v.Name == "" || v.Staff() || v.Disabled || v.Email != addr {
+	if v.Name == "" || v.Staff() || v.Disabled || v.destination(via) != addr {
 		return bad
 	}
 	next := rand.Text()
@@ -212,7 +225,7 @@ func recoverPassword(t *bolt.Tx, addr, code, pass string) error {
 	v.Revision = rand.Text()
 	v.Key = next
 	v.Keys = nil
-	if e := event(t, "audit", "邮箱重置密码并更换密钥 · "+name); e != nil {
+	if e := event(t, "audit", "验证码重置密码并更换密钥 · "+name); e != nil {
 		return e
 	}
 	return saveUser(t, v)

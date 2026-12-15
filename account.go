@@ -19,6 +19,7 @@ import (
 )
 
 type User struct {
+	Phone                                    string
 	Perks                                    Perks
 	Nick, Bio, Avatar, Email, Role, Revision string
 	Keys                                     []string
@@ -142,10 +143,11 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 	return out
 }
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
-	p.MailOn = mailOn()
+
 	p.Sent = r.URL.Query().Get("sent") == "1"
 	p.Plans = plans(t)
 	p.Me = current(t, r)
+	verificationPage(t, r, p)
 	if p.Me.Name != "" && p.Path == "/member" {
 		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
 		for i := 0; i < p.Me.LogDays(); i++ {
@@ -218,32 +220,13 @@ func action(w http.ResponseWriter, r *http.Request) {
 	var u User
 	db.View(func(t *bolt.Tx) error { u = current(t, r); return nil })
 	if op == "sendmail" {
-		target := "/register"
-		purpose := f("purpose")
-		switch purpose {
-		case "register":
-		case "recover":
-			target = "/recover"
-		case "bind":
-			if u.Name == "" || u.Email != "" || u.Staff() {
-				bad("无法绑定")
-				return
-			}
-			purpose += ":" + u.Name
-			target = "/member"
-		default:
-			bad("用途错误")
-			return
-		}
-		if !mailLimit(remoteIP(r)) {
-			bad("发送过于频繁，请稍后再试")
-			return
-		}
-		if e := requestMail(purpose, address(f("email"))); e != nil {
+		target, via, e := requestCode(r, u)
+		if e != nil {
 			bad(e.Error())
 			return
 		}
-		query := url.Values{"sent": {"1"}}
+		purpose := f("purpose")
+		query := url.Values{"sent": {"1"}, "via": {via}}
 		if purpose == "register" && f("ref") != "" && len(f("ref")) <= 30 {
 			query.Set("ref", f("ref"))
 		}
@@ -251,7 +234,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if op == "recover" {
-		if e := db.Update(func(t *bolt.Tx) error { return recoverPassword(t, address(f("email")), f("code"), f("pass")) }); e != nil {
+		if e := db.Update(func(t *bolt.Tx) error {
+			v := modes(t)["recover"]
+			return recoverPassword(t, v, contact(v, r), f("code"), f("pass"))
+		}); e != nil {
 			bad(e.Error())
 			return
 		}
@@ -269,18 +255,17 @@ func action(w http.ResponseWriter, r *http.Request) {
 				bad("用户名不可用")
 				return
 			}
-			addr := address(f("email"))
-			if mailOn() && (addr == "" || !verifyMail("register", addr, f("code"))) {
-				bad("邮箱验证码错误或过期")
-				return
-			}
 			u = newUser(name, pass, false)
 			if db.Update(func(t *bolt.Tx) error {
 				if read[User](t, "user:"+name).Name != "" {
 					return fmt.Errorf("duplicate")
 				}
-				if mailOn() {
-					if e := attachEmail(t, &u, addr); e != nil {
+				if via := modes(t)["register"]; via != "" {
+					addr := contact(via, r)
+					if !configured(via) || addr == "" || !verifyMail("register", addr, f("code")) {
+						return fmt.Errorf("验证码无效")
+					}
+					if e := attachContact(t, &u, via, addr); e != nil {
 						return e
 					}
 				}
@@ -292,7 +277,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 				}
 				return saveUser(t, u)
 			}) != nil {
-				bad("注册失败，请检查用户名、邮箱和邀请码")
+				bad("注册失败，请检查用户名、验证码、联系方式和邀请码")
 				return
 			}
 		} else {
@@ -302,8 +287,16 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if db.Update(func(t *bolt.Tx) error { return event(t, "audit", op+" · "+name) }) != nil {
-			bad("无法保存登录记录")
+		if db.Update(func(t *bolt.Tx) error {
+			if op != "register" {
+				currentUser := read[User](t, "user:"+name)
+				if currentUser.Hash != u.Hash || currentUser.Revision != u.Revision || currentUser.Disabled || !checkLogin(t, currentUser, r) {
+					return fmt.Errorf("invalid")
+				}
+			}
+			return event(t, "audit", op+" · "+name)
+		}) != nil {
+			bad("验证码无效、已过期或账号状态已变更")
 			return
 		}
 		sid := issue("session:"+name+":"+u.Revision, 43200)
@@ -377,23 +370,27 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var portrait string
-	if op == "profile" && r.MultipartForm != nil && u.Name != "" {
-		file, _, err := r.FormFile("portrait")
+	if (op == "profile" || op == "post" && u.Admin) && r.MultipartForm != nil && u.Name != "" {
+		field, kind, q := "portrait", "portrait", ""
+		if op == "post" {
+			field, kind, q = "cover", "convert", "jpg"
+		}
+		file, _, err := r.FormFile(field)
 		if err == nil {
 			defer file.Close()
 			raw, e := io.ReadAll(io.LimitReader(file, (400<<10)+1))
 			if e != nil || len(raw) > 400<<10 {
-				bad("头像不能超过 400 KiB")
+				bad("图片不能超过 400 KiB")
 				return
 			}
-			v, status := picture("portrait", "", raw)
+			v, status := picture(kind, q, raw)
 			if status != 200 {
 				bad(fmt.Sprint(v))
 				return
 			}
 			portrait = v.(string)
 		} else if err != http.ErrMissingFile {
-			bad("读取头像失败")
+			bad("读取图片失败")
 			return
 		}
 	}
@@ -408,7 +405,19 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
-		case "warn", "favorite", "bulk", "channel", "post", "pushconfig", "indexed":
+		case "compare", "menu-style", "exchange-points", "notify-settings", "readall":
+			return portalAction(t, u, r, op)
+		case "post":
+			if e := growthAction(t, u, r, op); e != nil {
+				return e
+			}
+			if portrait != "" || f("remove") != "" {
+				return put(t, "cover:"+strings.TrimSpace(f("id")), portrait)
+			}
+			return nil
+		case "authsettings":
+			return saveModes(t, u, r)
+		case "warn", "favorite", "bulk", "channel", "pushconfig", "indexed":
 			return growthAction(t, u, r, op)
 		case "rule", "verify", "group", "dropgroup", "certify":
 			return platformAction(t, u, r, op)

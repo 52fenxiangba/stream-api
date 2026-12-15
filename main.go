@@ -18,7 +18,7 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
@@ -27,10 +27,12 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Portal
 	Growth
 	Platform
 	Studio
-	MailOn, Sent bool
+	AuthOptions
+	Sent bool
 	Commerce
 	Ops
 	Community
@@ -103,6 +105,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		studio(t, &p)
 		platformPage(t, &p)
 		growthPage(t, r, &p)
+		portalPage(t, r, &p)
 		return nil
 	})
 
@@ -166,6 +169,7 @@ func main() {
 		go pollPending()
 	}
 	connectCache()
+	go sendNotices()
 	go maintenanceLoop()
 	if hookURL() != "" {
 		go sendAlerts()
@@ -198,6 +202,7 @@ func routes() http.Handler {
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /category/{group}", page)
+	m.HandleFunc("GET /status", page)
 	m.HandleFunc("GET /posts", page)
 	m.HandleFunc("GET /posts/{slug}", page)
 	m.HandleFunc("GET /guide/{lesson}", page)

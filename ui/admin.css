@@ -75,3 +75,10 @@ main form button{align-self:end}main form a{justify-self:start}input[type=search
 .checkgrid label[hidden]{display:none}.checkgrid small{display:block;margin-top:5px}
 .checkgrid label:has(:checked){border-color:#008d84;background:#008d8415}
 .wide select{width:100%;max-width:100%}.panel article{overflow-wrap:anywhere}
+
+body[data-palette=pine]{--side:#123832;--active:#19715a}
+body[data-palette=grape]{--side:#2d2049;--active:#7253ad}
+body[data-palette=ink]{--side:#23272d;--active:#525d6a}
+#sidebar{background:var(--side,#102739)}#sidebar [aria-current]{background:var(--active,#007b71)}
+.format{display:flex;flex-wrap:wrap;gap:8px}.format button{width:auto;flex:1;background:var(--soft);color:var(--accent)}
+.cover{max-width:100%;height:auto;border-radius:14px}

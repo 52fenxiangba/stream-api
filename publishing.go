@@ -32,6 +32,7 @@ func indexPages(t *bolt.Tx) []IndexPage {
 	add("/", settings(t))
 	add("/guide", releaseVersion)
 	add("/ranking", releaseVersion)
+	add("/status", releaseVersion)
 	groups := map[string]bool{}
 	for _, a := range definitions(t) {
 		if a.closed() || missing(a) || a.NoIndex {
@@ -123,16 +124,16 @@ type BackupFile struct {
 	Size       int64
 }
 type BackupAdmin struct {
-	Version   string
-	Snapshots []BackupFile
-	Checks    []string
+	Version      string
+	Snapshots    []BackupFile
+	BackupChecks []string
 }
 
 func safeSnapshot(name string) bool {
 	return filepath.Base(name) == name && (strings.HasPrefix(name, "manual-") || strings.HasPrefix(name, "stream-")) && strings.HasSuffix(name, ".db") && !strings.ContainsAny(name, "/\\:")
 }
 func backupAdmin(t *bolt.Tx) BackupAdmin {
-	a := BackupAdmin{Version: releaseVersion, Checks: read[[]string](t, "checks")}
+	a := BackupAdmin{Version: releaseVersion, BackupChecks: read[[]string](t, "checks")}
 	files, _ := os.ReadDir("backups")
 	for _, file := range files {
 		info, e := file.Info()

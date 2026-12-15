@@ -257,6 +257,80 @@ func numericResult(id, q string) (any, int) {
 		return b[i] + (x-float64(i))*(b[int(math.Ceil(x))]-b[i])
 	}
 	switch id {
+	case "abssum":
+		var s float64
+		for _, x := range a {
+			s += math.Abs(x)
+		}
+		return s, 200
+	case "cumavg":
+		var s float64
+		for i, x := range a {
+			s += x
+			a[i] = s / float64(i+1)
+		}
+		return a, 200
+	case "posneg":
+		out := map[string]int{"positive": 0, "negative": 0, "zero": 0}
+		for _, x := range a {
+			if x > 0 {
+				out["positive"]++
+			} else if x < 0 {
+				out["negative"]++
+			} else {
+				out["zero"]++
+			}
+		}
+		return out, 200
+	case "maxsub":
+		best, end := a[0], a[0]
+		for _, x := range a[1:] {
+			end = max(x, end+x)
+			best = max(best, end)
+		}
+		return best, 200
+	case "peaks", "valleys":
+		out := []int{}
+		for i := 1; i < len(a)-1; i++ {
+			if id == "peaks" && a[i] > max(a[i-1], a[i+1]) || id == "valleys" && a[i] < min(a[i-1], a[i+1]) {
+				out = append(out, i+1)
+			}
+		}
+		return out, 200
+	case "softmax", "unitvector":
+		scale := math.Sqrt(sq)
+		if id == "softmax" {
+			scale = 0
+			for i, x := range a {
+				a[i] = math.Exp(x - hi)
+				scale += a[i]
+			}
+		}
+		if scale == 0 {
+			return "向量不能全为零", 400
+		}
+		for i := range a {
+			a[i] /= scale
+		}
+		return a, 200
+	case "autodiff":
+		if len(a) < 3 {
+			return "至少输入三项", 400
+		}
+		for i := 2; i < len(a); i++ {
+			a[i-2] = a[i] - 2*a[i-1] + a[i-2]
+		}
+		return a[:len(a)-2], 200
+	case "ranksum":
+		pairs := 0
+		for i, x := range a {
+			for _, y := range a[:i] {
+				if y > x {
+					pairs++
+				}
+			}
+		}
+		return pairs, 200
 	case "rms":
 		return math.Sqrt(sq / n), 200
 	case "mode":

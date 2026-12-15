@@ -137,6 +137,9 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				return e
 			}
 			v.Bonus += bonus
+			if e := put(t, "points:"+u.Name, read[int](t, "points:"+u.Name)+10); e != nil {
+				return e
+			}
 		} else if v.Code == "" {
 			v.Code = rand.Text()
 			if e := put(t, "invite:"+v.Code, u.Name); e != nil {

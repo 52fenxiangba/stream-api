@@ -17,6 +17,13 @@ import (
 func TestMailboxFlow(t *testing.T) {
 	setup(t)
 	t.Setenv("SMTP_HOST", "mock.invalid")
+	t.Setenv("SMTP_USER", "mock@example.org")
+	t.Setenv("SMTP_PASS", "fixture")
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return put(tx, "verification-modes", map[string]string{"register": "email", "recover": "email"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	submit := formClient(t)
 	prev := sendPin
 	defer func() { sendPin = prev }()

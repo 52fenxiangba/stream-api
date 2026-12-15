@@ -151,6 +151,12 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				if e := put(t, "earn:"+owner, read[int](t, "earn:"+owner)+share); e != nil {
 					return e
 				}
+				total := read[IncomeRank](t, "earned-total:"+owner)
+				total.Name = owner
+				total.Amount += share
+				if e := put(t, "earned-total:"+owner, total); e != nil {
+					return e
+				}
 				msg := fmt.Sprintf("%s 分成入账 %d 分 · %s", owner, share, id)
 				if e := event(t, "mail:"+owner, msg); e != nil {
 					return e
