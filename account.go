@@ -171,6 +171,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Channels = channels()
 	}
 }
+func passwordOK(u User, pass string) bool {
+	return len(pass) <= 128 && subtle.ConstantTimeCompare([]byte(hash(pass, u.Salt)), []byte(u.Hash)) == 1
+}
 func action(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		if e := r.ParseMultipartForm(512 << 10); e != nil {
@@ -265,6 +268,24 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo(adminReturn(op))
 		return
 	}
+	if u.Admin && (op == "upgrade" || op == "rollback" || op == "snapshot") {
+		if !passwordOK(u, f("pass")) {
+			bad("请重新核对管理员密码")
+			return
+		}
+		var e error
+		if op == "snapshot" {
+			e = snapshot("backups", false)
+		} else {
+			e = changeVersion(op)
+		}
+		if e != nil {
+			bad(e.Error())
+			return
+		}
+		goTo("/admin/backup")
+		return
+	}
 	if op == "backup" && u.Admin {
 		if subtle.ConstantTimeCompare([]byte(hash(f("pass"), u.Salt)), []byte(u.Hash)) != 1 {
 			bad("请重新核对管理员密码")
@@ -304,6 +325,18 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "probes", "seo":
+			if !u.Admin {
+				return invalid
+			}
+			return configOps(t, r, op)
+		case "modules":
+			if !u.Admin {
+				return invalid
+			}
+			return saveModules(t, r)
+		case "promo", "stop", "message", "resolve", "support", "withdraw", "pack":
+			return commerceAction(t, r, u, op)
 		case "checkin", "invite", "apply", "respond", "review", "moderate", "import", "theme":
 			return communityAction(t, r, u, op)
 		case "addkey", "delkey":
@@ -346,6 +379,14 @@ func action(w http.ResponseWriter, r *http.Request) {
 	})
 	if e != nil {
 		bad(e.Error())
+		return
+	}
+	if op == "pack" {
+		goTo("/docs/" + f("id"))
+		return
+	}
+	if op == "resolve" && f("result") != "" {
+		goTo("/admin/payouts")
 		return
 	}
 	if op == "apply" {

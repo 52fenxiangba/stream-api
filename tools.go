@@ -26,6 +26,8 @@ import (
 )
 
 type Options struct {
+	Fee, Share                                int
+	SuperOnly                                 bool
 	Endpoint, Param, FieldPath, Keywords, SEO string
 	Seq, TTL, Rank, Avg, Last                 int
 	Featured, NoIndex, Upload, Missing        bool
@@ -90,6 +92,7 @@ func init() {
 	}
 	catalog = append(catalog, extra...)
 	catalog = append(catalog, additions...)
+	catalog = append(catalog, utilities...)
 	for i := range catalog {
 		a := &catalog[i]
 		switch a.ID {

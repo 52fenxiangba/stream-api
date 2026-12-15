@@ -5,7 +5,7 @@ if(search){
  let count=0
  for(const card of document.querySelectorAll('.card')){
  const tile=card.closest('.tile'),star=tile.querySelector('.star')
- const match=selected==='全部'||(selected==='免费'&&card.dataset.vip==='false')||card.dataset.group===selected||(selected==='会员专享'&&card.dataset.vip==='true')||(selected==='已收藏'&&star.getAttribute('aria-pressed')==='true')
+ const match=selected==='全部'||(selected==='免费'&&card.dataset.vip==='false'&&card.dataset.fee==='0'||selected==='按次付费'&&Number(card.dataset.fee)>0)||card.dataset.group===selected||(selected==='会员专享'&&card.dataset.vip==='true')||(selected==='已收藏'&&star.getAttribute('aria-pressed')==='true')
  tile.hidden=!(match&&card.textContent.toLowerCase().includes(search.value.trim().toLowerCase()))
  if(!tile.hidden)count++
  }
@@ -48,11 +48,12 @@ for(const btn of document.querySelectorAll('[data-copy]'))btn.onclick=async()=>{
 document.querySelector('#debug')?.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,out=document.querySelector('pre[aria-live]'),img=document.querySelector('#preview'),button=form.querySelector('button')
+ const paid=Number(form.dataset.fee)>0;if(paid&&!confirm('成功后将扣除 1 次已购额度，继续吗？'))return;const headers=paid?{'X-Use-Pack':'1'}:{}
  const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;img.hidden=true;out.textContent='请求中…'
  const start=performance.now(),fd=new FormData(form)
  try{
  const post=document.querySelector('#method')?.selectedIndex===1,file=fd.has('file')
- const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),file?{method:'POST',body:fd}:post?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{})
+ const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),file?{method:'POST',headers,body:fd}:post?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{headers})
  const {code,data}=await res.json()
  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
  if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}

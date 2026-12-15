@@ -165,6 +165,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var a API
 	var user User
+	var remaining int
 	e := db.Update(func(t *bolt.Tx) error {
 		if settings(t).Maintenance {
 			return errMaintenance
@@ -181,6 +182,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		if e := cleanExpired(t); e != nil {
 			return e
+		}
+		if a.Fee > 0 {
+			remaining = read[int](t, packKey(user.Name, id))
 		}
 		return reserve(t, r, user)
 	})
@@ -208,13 +212,26 @@ func call(w http.ResponseWriter, r *http.Request) {
 	var status int
 	if r.Header.Get("X-API-Key") != "" && user.Name == "" {
 		data, status = "密钥无效", 401
-	} else if a.VIP && !user.VIP() {
-		data, status = "请使用高级会员密钥或登录", 403
+	} else if !a.eligible(user) {
+		data, status = a.Access()+"，当前等级无权使用", 403
+	} else if a.Fee > 0 && (remaining < 1 || user.Name == "" || r.Header.Get("X-Use-Pack") != "1") {
+		data, status = "请购买接口次数并设置 X-Use-Pack: 1", 402
 	} else {
 		data, status = input(a, r)
 	}
 	elapsed := time.Since(start).Microseconds()
+	noPack := fmt.Errorf("接口次数不足")
 	if e := db.Batch(func(t *bolt.Tx) error {
+		if status == 200 && a.Fee > 0 {
+			k := packKey(user.Name, id)
+			n := read[int](t, k)
+			if n < 1 {
+				return noPack
+			}
+			if e := put(t, k, n-1); e != nil {
+				return e
+			}
+		}
 		for _, key := range []string{"metrics:" + id, "daily:" + today()} {
 			m := read[Metrics](t, key)
 			m.Calls++
@@ -244,6 +261,10 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}); e != nil {
+		if e == noPack {
+			jsonReply(w, 402, e.Error())
+			return
+		}
 		jsonReply(w, 500, "统计写入失败")
 		return
 	}

@@ -60,3 +60,14 @@ if(select('#health')){
  }
  setTimeout(refresh,15000)
 }
+
+let dragged
+for(const row of document.querySelectorAll('#modules>div')){
+ const [up,down]=row.querySelectorAll('button')
+ up.onclick=()=>{row.previousElementSibling?.before(row);up.focus()}
+ down.onclick=()=>{row.nextElementSibling?.after(row);down.focus()}
+ row.ondragstart=()=>dragged=row
+ row.ondragend=()=>dragged=null
+ row.ondragover=e=>e.preventDefault()
+ row.ondrop=e=>{e.preventDefault();if(dragged&&dragged!==row){if(e.clientY<row.getBoundingClientRect().top+row.offsetHeight/2)row.before(dragged);else row.after(dragged)}}
+}

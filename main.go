@@ -18,7 +18,7 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
@@ -27,6 +27,8 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Commerce
+	Ops
 	Community
 	Dashboard
 	Sponsors                      []string
@@ -93,6 +95,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		p.Hot = p.Hot[:min(4, len(p.Hot))]
 		populate(t, r, &p)
 		communityPage(t, r, &p)
+		commercePage(t, &p)
 		return nil
 	})
 
@@ -148,6 +151,7 @@ func main() {
 		go pollPending()
 	}
 	connectCache()
+	go maintenanceLoop()
 	if hookURL() != "" {
 		go sendAlerts()
 	}

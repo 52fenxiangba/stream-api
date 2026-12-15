@@ -1,0 +1,327 @@
+package main
+
+import (
+	"crypto/sha256"
+	"debug/elf"
+	"encoding/hex"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type CheckDay struct {
+	Date               string
+	OK, Total, Percent int
+}
+type Ops struct {
+	Probes                          []string
+	Checks                          []CheckDay
+	Indexed, Excluded, NoKeywords   int
+	BackupAt, VersionAction         string
+	Automatic, CanUpdate, CanRevert bool
+}
+
+func opsPage(t *bolt.Tx, p *Page) {
+	switch p.Tab {
+	case "health":
+		p.Probes = read[[]string](t, "probes")
+		for _, a := range definitions(t) {
+			if canProbe(a) {
+				p.Items = append(p.Items, a)
+			}
+		}
+		for i := 6; i >= 0; i-- {
+			date := dateAgo(i)
+			d := read[CheckDay](t, "probe:"+date)
+			d.Date = date[5:]
+			if d.Total > 0 {
+				d.Percent = d.OK * 100 / d.Total
+			}
+			p.Checks = append(p.Checks, d)
+		}
+	case "seo":
+		for _, a := range list(t) {
+			if a.Off || a.Missing {
+				continue
+			}
+			p.Items = append(p.Items, a)
+			if a.NoIndex {
+				p.Excluded++
+			} else {
+				p.Indexed++
+				if a.Keywords == "" {
+					p.NoKeywords++
+				}
+			}
+		}
+	case "backup":
+		p.Automatic = env("AUTO_BACKUP") == "1"
+		p.BackupAt = read[string](t, "backupAt")
+		p.VersionAction = read[string](t, "versionAction")
+		p.CanUpdate = runtime.GOOS == "linux" && updateReady()
+		path, _ := os.Executable()
+		_, err := os.Stat(path + ".previous")
+		p.CanRevert = runtime.GOOS == "linux" && env("ALLOW_UPGRADE") == "1" && err == nil
+	}
+}
+func canProbe(a API) bool { return !a.Upload && !a.Off && !missing(a) && a.ID != "ip" }
+func configOps(t *bolt.Tx, r *http.Request, op string) error {
+	f := r.PostFormValue
+	if op == "probes" {
+		ids := r.PostForm["probe"]
+		if len(ids) > 10 {
+			return fmt.Errorf("最多选择十个接口")
+		}
+		valid := map[string]bool{}
+		for _, a := range definitions(t) {
+			valid[a.ID] = canProbe(a)
+		}
+		for _, id := range ids {
+			if !valid[id] {
+				return fmt.Errorf("无法巡检 %s", id)
+			}
+			delete(valid, id)
+		}
+		return put(t, "probes", ids)
+	}
+	items := definitions(t)
+	for i, a := range items {
+		if a.ID == f("id") {
+			if len([]rune(f("seo"))) > 19 || len([]rune(f("keywords"))) > 120 {
+				return fmt.Errorf("请缩短标题和关键词")
+			}
+			items[i].SEO = strings.TrimSpace(f("seo"))
+			items[i].Keywords = strings.TrimSpace(f("keywords"))
+			items[i].NoIndex = f("noindex") != ""
+			if e := put(t, "catalog-v4", true); e != nil {
+				return e
+			}
+			return put(t, "catalog", items)
+		}
+	}
+	return fmt.Errorf("找不到接口")
+}
+func probeOnce() error {
+	var targets []API
+	if e := db.View(func(t *bolt.Tx) error {
+		if settings(t).Maintenance {
+			return nil
+		}
+		ids := read[[]string](t, "probes")
+		if len(ids) == 0 {
+			return nil
+		}
+		for _, a := range definitions(t) {
+			if slices.Contains(ids, a.ID) && canProbe(a) {
+				targets = append(targets, a)
+			}
+		}
+		return nil
+	}); e != nil {
+		return e
+	}
+	for _, a := range targets {
+		start := time.Now()
+		var status int
+		if a.ID == "qr" {
+			_, status = picture("qr", a.Sample, nil)
+		} else {
+			_, status = source(a, a.Sample)
+		}
+		elapsed := time.Since(start).Microseconds()
+		if e := db.Update(func(t *bolt.Tx) error {
+			key := "probe:" + today()
+			d := read[CheckDay](t, key)
+			d.Total++
+			if status == 200 {
+				d.OK++
+			}
+			if e := put(t, key, d); e != nil {
+				return e
+			}
+			if status >= 400 && status < 500 {
+				return event(t, "alerts", fmt.Sprintf("%s · 巡检样例 HTTP %d，请检查参数", a.ID, status))
+			}
+			return observe(t, a.ID, status, elapsed)
+		}); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func maintenanceLoop() {
+	for {
+		if env("AUTO_BACKUP") == "1" {
+			if e := snapshot("backups", true); e != nil {
+				log.Print(e)
+			}
+		}
+		if e := probeOnce(); e != nil {
+			log.Print(e)
+		}
+		time.Sleep(5 * time.Minute)
+	}
+}
+
+var snapshotLock sync.Mutex
+
+func snapshot(dir string, daily bool) error {
+	snapshotLock.Lock()
+	defer snapshotLock.Unlock()
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	name := filepath.Join(dir, "stream-"+today()+".db")
+	if daily {
+		if _, e := os.Stat(name); e == nil {
+			return nil
+		}
+	} else {
+		name = filepath.Join(dir, "manual-"+uuid()+".db")
+	}
+	f, e := os.CreateTemp(dir, ".partial-")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(f.Name())
+	e = db.View(func(t *bolt.Tx) error { _, err := t.WriteTo(f); return err })
+	if e == nil {
+		e = f.Sync()
+	}
+	if err := f.Close(); e == nil {
+		e = err
+	}
+	if e != nil {
+		return e
+	}
+	if e = os.Rename(f.Name(), name); e != nil {
+		return e
+	}
+	if daily {
+		files, _ := filepath.Glob(filepath.Join(dir, "stream-????-??-??.db"))
+		for len(files) > 7 {
+			if _, err := time.Parse("stream-2006-01-02.db", filepath.Base(files[0])); err == nil {
+				if err = os.Remove(files[0]); err != nil {
+					return err
+				}
+			}
+			files = files[1:]
+		}
+	}
+	return db.Update(func(t *bolt.Tx) error { return put(t, "backupAt", stamp()+" · "+filepath.Base(name)) })
+}
+func updateReady() bool {
+	u, e := url.Parse(env("UPGRADE_URL"))
+	b, err := hex.DecodeString(env("UPGRADE_SHA256"))
+	return env("ALLOW_UPGRADE") == "1" && e == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && err == nil && len(b) == 32
+}
+
+var versionLock sync.Mutex
+var pendingRestart bool
+
+func stageLinux(dir string, src io.Reader, digest string) (string, error) {
+	f, e := os.CreateTemp(dir, ".stream-update-")
+	if e != nil {
+		return "", e
+	}
+	ok := false
+	defer func() {
+		f.Close()
+		if !ok {
+			os.Remove(f.Name())
+		}
+	}()
+	h := sha256.New()
+	n, e := io.Copy(io.MultiWriter(f, h), io.LimitReader(src, 100<<20+1))
+	if e != nil || n > 100<<20 || !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), digest) {
+		return "", fmt.Errorf("更新包校验失败")
+	}
+	bin, e := elf.NewFile(f)
+	if e != nil || bin.Machine != elf.EM_X86_64 || bin.Type != elf.ET_EXEC && bin.Type != elf.ET_DYN {
+		return "", fmt.Errorf("需要 Linux amd64 可执行文件")
+	}
+	if e = f.Chmod(0700); e != nil {
+		return "", e
+	}
+	if e = f.Sync(); e != nil {
+		return "", e
+	}
+	ok = true
+	return f.Name(), nil
+}
+func changeVersion(op string) error {
+	versionLock.Lock()
+	defer versionLock.Unlock()
+	if pendingRestart {
+		return fmt.Errorf("请先重启服务")
+	}
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || env("ALLOW_UPGRADE") != "1" {
+		return fmt.Errorf("未启用在线升级")
+	}
+	path, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	prior := path + ".previous"
+	next := prior
+	msg := "已回滚程序，等待重启"
+	if op == "upgrade" {
+		if !updateReady() {
+			return fmt.Errorf("更新源配置无效")
+		}
+		download := client
+		download.Timeout = 16 * time.Second
+		res, e := download.Get(env("UPGRADE_URL"))
+		if e != nil {
+			return fmt.Errorf("下载失败")
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			return fmt.Errorf("更新源状态 %d", res.StatusCode)
+		}
+		next, e = stageLinux(filepath.Dir(path), res.Body, env("UPGRADE_SHA256"))
+		if e != nil {
+			return e
+		}
+		defer os.Remove(next)
+		msg = "已安装校验版本，等待重启"
+	}
+	if e = snapshot("backups", false); e != nil {
+		return e
+	}
+	if e = installProgram(path, next, op == "upgrade"); e != nil {
+		return e
+	}
+	pendingRestart = true
+	return db.Update(func(t *bolt.Tx) error {
+		if e := event(t, "audit", msg); e != nil {
+			return e
+		}
+		return put(t, "versionAction", stamp()+" · "+msg)
+	})
+}
+func installProgram(path, next string, upgrade bool) error {
+	var e error
+	prior := path + ".previous"
+	if upgrade {
+		link := path + "." + uuid()
+		if e = os.Link(path, link); e != nil {
+			return e
+		}
+		defer os.Remove(link)
+		if e = os.Rename(link, prior); e != nil {
+			return e
+		}
+	}
+	return os.Rename(next, path)
+}

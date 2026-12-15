@@ -161,7 +161,7 @@ func source(a API, q string) (any, int) {
 	if missing(a) {
 		return "本站尚未配置该数据源", 503
 	}
-	var endpoint string
+	var endpoint, alternate string
 	var fields []string
 	custom := a.Endpoint != ""
 	if custom {
@@ -222,6 +222,7 @@ func source(a API, q string) (any, int) {
 				return "请填写 MM-DD", 400
 			}
 			endpoint = "https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/" + d.Format("01/02")
+			alternate = "https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/selected/" + d.Format("01/02")
 			fields = []string{"selected"}
 		case "weather", "forecast", "air":
 			parts := strings.Split(q, ",")
@@ -242,6 +243,11 @@ func source(a API, q string) (any, int) {
 					return localPlus(a.ID, q)
 				}
 			}
+			for _, entry := range utilities {
+				if entry.ID == a.ID {
+					return utility(a.ID, q)
+				}
+			}
 			return tools(a.ID, q)
 		}
 	}
@@ -256,6 +262,17 @@ func source(a API, q string) (any, int) {
 		}
 	}
 	res, e := client.Do(req)
+	if alternate != "" && (e != nil || res.StatusCode >= 500) {
+		if res != nil {
+			res.Body.Close()
+		}
+		fallback, err := http.NewRequest("GET", alternate, nil)
+		if err != nil {
+			return "备用源配置错误", 503
+		}
+		fallback.Header.Set("User-Agent", req.UserAgent())
+		res, e = client.Do(fallback)
+	}
 	if e != nil {
 		return "上游连接失败", 502
 	}

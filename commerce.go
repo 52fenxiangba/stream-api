@@ -1,0 +1,257 @@
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Sale struct {
+	Code, End, Text string
+	Discount, Left  int
+}
+type Case struct {
+	ID, Name, Text, Reply, At string
+	Amount                    int
+}
+type Commerce struct {
+	Sales               []Sale
+	Cases               []Case
+	Earnings, Remaining int
+	Packs, Messages     []string
+	Modules             []string
+}
+
+func packKey(name, id string) string { return "pack:" + name + ":" + id }
+func (a API) Access() string {
+	tier := ""
+	if a.SuperOnly {
+		tier = "SVIP 专享"
+	} else if a.VIP {
+		tier = "会员专享"
+	}
+	if a.Fee > 0 {
+		return strings.TrimSpace(fmt.Sprintf("%s %d 分/次", tier, a.Fee))
+	}
+	if tier == "" {
+		return "免费"
+	}
+	return tier
+}
+func (a API) eligible(u User) bool {
+	return u.Admin || (!a.SuperOnly || u.Super && u.VIP()) && (!a.VIP || u.VIP())
+}
+func commercePage(t *bolt.Tx, p *Page) {
+	n := p.Me.Name
+	if p.Path == "/" {
+		p.Modules = modules(t)
+	}
+	if p.Item.Fee > 0 && n != "" {
+		p.Remaining = read[int](t, packKey(n, p.Item.ID))
+		if p.Token == "" {
+			challenge(p)
+		}
+	}
+	if p.Tab == "appearance" {
+		p.Modules = modules(t)
+	}
+	if p.Tab == "promos" || p.Path == "/member" || p.Path == "/plans" {
+		for _, s := range scan[Sale](t, "promo:") {
+			if p.Tab == "promos" || s.Left > 0 && s.End >= today() && !read[bool](t, "used:"+s.Code+":"+n) {
+				p.Sales = append(p.Sales, s)
+			}
+		}
+	}
+	if p.Path == "/member" {
+		p.Messages = read[[]string](t, "mail:"+n)
+		p.Earnings = read[int](t, "earn:"+n)
+		for _, a := range p.Items {
+			if count := read[int](t, packKey(n, a.ID)); count > 0 {
+				p.Packs = append(p.Packs, fmt.Sprintf("%s · %d 次", a.Name, count))
+			}
+		}
+	}
+	if p.Tab == "support" || p.Tab == "payouts" || p.Path == "/member" {
+		prefix := "case:"
+		if p.Path == "/member" {
+			prefix += n + ":"
+		}
+		for _, v := range scan[Case](t, prefix) {
+			if p.Path == "/member" || (v.Amount > 0) == (p.Tab == "payouts") {
+				p.Cases = append(p.Cases, v)
+			}
+		}
+	}
+}
+func discount(t *bolt.Tx, code, name string, price int) (int, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return price, nil
+	}
+	s := read[Sale](t, "promo:"+code)
+	key := "used:" + code + ":" + name
+	if s.Left < 1 || s.End < today() || s.Discount >= price || read[bool](t, key) {
+		return 0, fmt.Errorf("优惠码不可用或订单金额不足，至少实付一分")
+	}
+	s.Left--
+	if e := put(t, "promo:"+code, s); e != nil {
+		return 0, e
+	}
+	return price - s.Discount, put(t, key, true)
+}
+func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
+	f := r.PostFormValue
+	id := f("id")
+	n := u.Name
+	bad := fmt.Errorf("请检查权限、金额和状态")
+	num := func(k string) int {
+		v, e := strconv.Atoi(f(k))
+		if e != nil {
+			return -1
+		}
+		return v
+	}
+	body := strings.TrimSpace(f("body"))
+	if len([]rune(body)) > 500 {
+		return bad
+	}
+	switch op {
+	case "pack":
+		for _, a := range definitions(t) {
+			if a.ID != id {
+				continue
+			}
+			count := num("count")
+			if a.Off || missing(a) || a.Fee <= 0 || num("fee") != a.Fee || count != 1 && count != 10 && count != 100 || !a.eligible(u) {
+				return bad
+			}
+			cost := count * a.Fee
+			if cost > u.Balance {
+				return fmt.Errorf("余额不足")
+			}
+			owner := read[string](t, "author:"+id)
+			if owner == n {
+				return fmt.Errorf("不可购买自己发布的接口")
+			}
+			u.Balance -= cost
+			if e := saveUser(t, u); e != nil {
+				return e
+			}
+			if e := ledger(t, u, fmt.Sprintf("购买 %s × %d", id, count), -cost); e != nil {
+				return e
+			}
+			if share := cost * a.Share / 100; owner != "" && share > 0 {
+				if e := put(t, "earn:"+owner, read[int](t, "earn:"+owner)+share); e != nil {
+					return e
+				}
+				msg := fmt.Sprintf("%s 分成入账 %d 分 · %s", owner, share, id)
+				if e := event(t, "mail:"+owner, msg); e != nil {
+					return e
+				}
+				if e := recordFinance(t, msg); e != nil {
+					return e
+				}
+			}
+			k := packKey(n, id)
+			return put(t, k, read[int](t, k)+count)
+		}
+	case "support", "withdraw":
+		v := Case{ID: rand.Text(), Name: n, Text: body, At: stamp()}
+		if op == "withdraw" {
+			v.Amount = num("amount")
+			balance := read[int](t, "earn:"+n)
+			if v.Amount < 1 || v.Amount > balance {
+				return bad
+			}
+			if e := put(t, "earn:"+n, balance-v.Amount); e != nil {
+				return e
+			}
+			v.Text = "申请人工结算"
+			if e := recordFinance(t, fmt.Sprintf("%s · %s · 冻结分成 %d 分", v.ID, n, v.Amount)); e != nil {
+				return e
+			}
+		} else if body == "" {
+			return bad
+		}
+		return put(t, "case:"+n+":"+v.ID, v)
+	}
+	if !u.Admin {
+		return bad
+	}
+	switch op {
+	case "resolve":
+		k := "case:" + f("name") + ":" + id
+		v := read[Case](t, k)
+		if v.ID == "" || v.Reply != "" || body == "" {
+			return bad
+		}
+		if v.Amount > 0 {
+			if !passwordOK(u, f("pass")) {
+				return fmt.Errorf("管理员密码错误")
+			}
+			switch f("result") {
+			case "reject":
+				if e := put(t, "earn:"+v.Name, read[int](t, "earn:"+v.Name)+v.Amount); e != nil {
+					return e
+				}
+				body = "已退回 · " + body
+			case "approve":
+				body = "审核通过，待线下结算 · " + body
+			default:
+				return bad
+			}
+			if e := recordFinance(t, fmt.Sprintf("%s · %s · %d 分 · %s", v.ID, v.Name, v.Amount, body)); e != nil {
+				return e
+			}
+		}
+		v.Reply = body
+		if e := put(t, k, v); e != nil {
+			return e
+		}
+		return event(t, "mail:"+v.Name, body)
+	case "promo":
+		s := Sale{Code: rand.Text()[:10], End: f("end"), Text: body, Discount: num("discount"), Left: num("left")}
+		if _, e := time.Parse(time.DateOnly, s.End); e != nil || s.End < today() || s.Left < 1 || s.Left > 100000 || s.Discount < 1 || s.Discount > 100000 || body == "" {
+			return bad
+		}
+		return put(t, "promo:"+s.Code, s)
+	case "stop":
+		s := read[Sale](t, "promo:"+id)
+		if s.Code == "" {
+			return bad
+		}
+		s.Left = 0
+		return put(t, "promo:"+id, s)
+	case "message":
+		if body == "" || read[User](t, "user:"+id).Name == "" {
+			return bad
+		}
+		return event(t, "mail:"+id, body)
+	}
+	return bad
+}
+func modules(t *bolt.Tx) []string {
+	m := read[[]string](t, "modules")
+	if len(m) == 0 {
+		return []string{"热门接口", "最新上架", "社区入口"}
+	}
+	return m
+}
+func saveModules(t *bolt.Tx, r *http.Request) error {
+	m := r.PostForm["module"]
+	if len(m) != 3 {
+		return fmt.Errorf("模块数量错误")
+	}
+	seen := map[string]bool{}
+	for _, s := range m {
+		if seen[s] || s != "热门接口" && s != "最新上架" && s != "社区入口" {
+			return fmt.Errorf("模块名称错误")
+		}
+		seen[s] = true
+	}
+	return put(t, "modules", m)
+}

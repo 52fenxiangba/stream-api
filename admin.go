@@ -23,13 +23,17 @@ var adminMenu = []menuItem{
 	{"appearance", "首页模板", "", "M3 3h18v18H3z M3 10h18M10 10v11"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
 	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
+	{"promos", "促销与优惠码", "", "M3 4h18v16H3z M8 16l8-8"},
+	{"payouts", "提现审核", "", "M3 5h18v14H3z M7 12h10"},
+	{"support", "工单与消息", "", "M3 4h18v13H8l-5 4z"},
 	{"cards", "卡密生成", "", "M2 5h20v14H2z M2 10h20M6 15h4"},
 	{"orders", "订单管理", "", "M5 3h14v18l-4-2-3 2-3-2-4 2z M9 8h6M9 13h6"},
 	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
 	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
 	{"audit", "操作日志", "", "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"},
-	{"backup", "数据备份", "", "M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"},
+	{"seo", "SEO 管理", "", "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6"},
+	{"backup", "备份与升级", "", "M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"},
 }
 
 type Dashboard struct {
@@ -61,6 +65,8 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Site = settings(t)
 		adminCommunity(t, &p)
+		opsPage(t, &p)
+		commercePage(t, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -141,7 +147,15 @@ func adminReturn(op string) string {
 		return "/admin/submissions"
 	case "moderate":
 		return "/admin/feedback"
-	case "theme":
+	case "seo":
+		return "/admin/seo"
+	case "probes":
+		return "/admin/health"
+	case "promo", "stop":
+		return "/admin/promos"
+	case "resolve", "message":
+		return "/admin/support"
+	case "theme", "modules":
 		return "/admin/appearance"
 	case "import":
 		return "/admin/apis"

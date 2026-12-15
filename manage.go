@@ -50,6 +50,10 @@ func buy(t *bolt.Tx, u User, r *http.Request) error {
 	if r.PostFormValue("offer") != offer(v) {
 		return fmt.Errorf("套餐已变更，请刷新页面")
 	}
+	v.Price, e = discount(t, r.PostFormValue("coupon"), u.Name, v.Price)
+	if e != nil {
+		return e
+	}
 	if u.Balance < v.Price {
 		return fmt.Errorf("余额不足，请先充值")
 	}
@@ -86,6 +90,12 @@ func redeem(t *bolt.Tx, u User, s string) error {
 }
 func ledger(t *bolt.Tx, u User, reason string, delta int) error {
 	line := fmt.Sprintf("%s · %s · %+d 分 · 余额 %d 分", u.Name, reason, delta, u.Balance)
+	if e := recordFinance(t, line); e != nil {
+		return e
+	}
+	return event(t, "wallet:"+u.Name, line)
+}
+func recordFinance(t *bolt.Tx, line string) error {
 	id, e := t.Bucket([]byte("site")).NextSequence()
 	if e != nil {
 		return e
@@ -93,10 +103,7 @@ func ledger(t *bolt.Tx, u User, reason string, delta int) error {
 	if e = put(t, fmt.Sprintf("book:%020d", id), time.Now().In(zone).Format(time.DateTime)+" · "+line); e != nil {
 		return e
 	}
-	if e = event(t, "finance", line); e != nil {
-		return e
-	}
-	return event(t, "wallet:"+u.Name, line)
+	return event(t, "finance", line)
 }
 func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 	bad := fmt.Errorf("请检查输入或数据源授权")
@@ -142,6 +149,17 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		a.Rank = num("rank")
 		a.Featured = f("featured") != ""
 		a.VIP = f("vip") != ""
+		if r.PostForm.Has("fee") {
+			a.Fee = num("fee")
+			a.Share = num("share")
+			a.SuperOnly = f("superonly") != ""
+			if a.Fee < 0 || a.Fee > 100000 || a.Share < 0 || a.Share > 100 || a.Share > 0 && read[string](t, "author:"+id) == "" {
+				return bad
+			}
+		}
+		if a.SuperOnly {
+			a.VIP = true
+		}
 		a.Off = f("off") != ""
 		a.NoIndex = f("noindex") != ""
 		a.Keywords = f("keywords")
