@@ -143,16 +143,7 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Usage = append(p.Usage, read[[]string](t, "usage:"+p.Me.Name+":"+d)...)
 		}
 	}
-	if p.Me.Admin && p.Path == "/admin" {
-		p.Audit = read[[]string](t, "audit")
-		p.Finance = read[[]string](t, "finance")
-		for i := 6; i >= 0; i-- {
-			date := time.Now().In(zone).AddDate(0, 0, -i).Format(time.DateOnly)
-			m := read[Metrics](t, "daily:"+date)
-			p.Trend = append(p.Trend, Day{date, m})
-			p.Peak = max(p.Peak, m.Calls, 1)
-		}
-	}
+
 	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
 	p.Links = scan[Link](t, "link:")
 	switch p.Path {
@@ -167,20 +158,12 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Title = "注册会员"
 	case "/admin/login":
 		p.Title = "后台登录"
-	case "/admin":
-		p.Title = "运营后台"
-		if p.Me.Admin {
-			p.Users = scan[User](t, "user:")
-			for i := range p.Users {
-				p.Users[i].Calls += read[int](t, "calls:"+p.Users[i].Name)
-			}
-		}
 	case "/member":
 		p.Title = "会员中心"
 	case "/sponsor":
 		p.Title = "赞助溪流"
 	}
-	if p.Path == "/admin" || p.Path == "/member" || p.Path == "/sponsor" {
+	if p.Path == "/member" || p.Path == "/sponsor" {
 		orderPage(t, r, p)
 	}
 	if p.Path != "/" && p.Path != "/guide" && p.Path != "/plans" && p.Item.ID == "" {
@@ -266,7 +249,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 			bad(e.Error())
 			return
 		}
-		goTo("/admin#orders")
+		goTo(adminReturn(op))
 		return
 	}
 	if op == "backup" && u.Admin {
@@ -352,8 +335,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, strings.Join(codes, "\n"))
 		return
 	}
-	if u.Admin && op != "rotate" && op != "vip" {
-		goTo("/admin")
+	if u.Admin {
+		goTo(adminReturn(op))
 	} else {
 		goTo("/member")
 	}

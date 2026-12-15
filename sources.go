@@ -168,12 +168,40 @@ func source(a API, q string) (any, int) {
 			}
 			endpoint = "https://rdap.verisign.com/" + strings.Split(q, ".")[1] + "/v1/domain/" + q
 			fields = []string{"ldhName", "events", "status"}
-		case "release":
+		case "languages", "release":
 			if !regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`).MatchString(q) {
 				return "仓库格式错误", 400
 			}
 			endpoint = "https://api.github.com/repos/" + q + "/releases/latest"
 			fields = []string{"tag_name", "html_url", "published_at"}
+			if a.ID == "languages" {
+				endpoint = "https://api.github.com/repos/" + q + "/languages"
+				fields = nil
+			}
+		case "downloads", "pypi":
+			if !regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}$").MatchString(q) {
+				return "包名格式有误", 400
+			}
+			if a.ID == "downloads" {
+				endpoint = "https://api.npmjs.org/downloads/point/last-week/" + q
+				fields = []string{"downloads", "start", "end"}
+			} else {
+				endpoint = "https://pypi.org/pypi/" + q + "/json"
+				fields = []string{"name", "version", "requires_python", "project_url"}
+			}
+		case "gomod":
+			if len(q) > 200 || !regexp.MustCompile("^[a-z0-9][a-z0-9.-]+[.][a-z]+(/[a-z0-9][a-z0-9._-]*)+$").MatchString(q) {
+				return "请输入小写 Go 模块路径", 400
+			}
+			endpoint = "https://proxy.golang.org/" + q + "/@latest"
+			fields = []string{"Version", "Time"}
+		case "doi":
+			if !regexp.MustCompile("^10[.][0-9]{4,9}/[a-zA-Z0-9_():.-]{1,160}$").MatchString(q) {
+				return "请输入 DOI", 400
+			}
+			endpoint = "https://api.crossref.org/works/" + q
+			fields = []string{"title", "publisher", "URL", "published"}
+
 		case "exchange":
 			q = strings.ToUpper(q)
 			if !regexp.MustCompile(`^[A-Z]{3}/[A-Z]{3}$`).MatchString(q) {
@@ -201,6 +229,11 @@ func source(a API, q string) (any, int) {
 			}
 			endpoint += "&latitude=" + parts[0] + "&longitude=" + parts[1] + "&apikey=" + url.QueryEscape(env("METEO_KEY"))
 		default:
+			for _, entry := range additions {
+				if entry.ID == a.ID {
+					return localPlus(a.ID, q)
+				}
+			}
 			return tools(a.ID, q)
 		}
 	}
@@ -240,8 +273,18 @@ func source(a API, q string) (any, int) {
 			}
 		}
 	}
+	if a.ID == "pypi" || a.ID == "doi" {
+		m, _ := v.(map[string]any)
+		v = m["info"]
+		if a.ID == "doi" {
+			v = m["message"]
+		}
+	}
 	if len(fields) > 0 {
 		m, _ := v.(map[string]any)
+		if m[fields[0]] == nil {
+			return "上游缺少必要字段", 502
+		}
 		out := map[string]any{}
 		for _, k := range fields {
 			out[k] = m[k]

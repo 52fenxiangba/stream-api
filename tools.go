@@ -89,9 +89,12 @@ func init() {
 		a.Upload = a.Group == "图片处理" && a.ID != "qr"
 	}
 	catalog = append(catalog, extra...)
+	catalog = append(catalog, additions...)
 	for i := range catalog {
 		a := &catalog[i]
 		switch a.ID {
+		case "languages", "downloads", "pypi", "gomod", "doi":
+			a.TTL = 1800
 		case "github", "npm", "rate", "release", "exchange", "whois", "dns", "ssl", "title", "favicon", "weather", "forecast", "air", "history":
 			a.TTL = 600
 		case "geo", "oil", "phone", "icp":

@@ -1,4 +1,4 @@
-# 溪流 API v1.0.0
+# 溪流 API v1.1.0
 
 Go 1.27.4，内嵌 HTML 模板、CSS、SVG 与原生浏览器脚本。业务逻辑和支付均用 Go 编写。单进程 bbolt 数据库，无需 Node 或 MySQL。适合小型站点，暂不支持多实例共用数据库。
 
@@ -37,7 +37,7 @@ curl -G http://127.0.0.1:8080/v1/github --data-urlencode 'q=golang/go'
 curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
 ```
 
-文本 q 最多 4096 字节。支持 GET、POST 表单、POST JSON（见 /guide），图片操作用 multipart/form-data，file 最大 4 MiB，限 400 万像素。GET 参数可能进入代理日志。禁止上传密钥及隐私信息。默认有 50 项可用目录，在线接口依赖上游配额和网络。详情见 OPERATIONS.md。
+文本 q 最多 4096 字节。支持 GET、POST 表单、POST JSON（见 /guide），图片操作用 multipart/form-data，file 最大 4 MiB，限 400 万像素。GET 参数可能进入代理日志。禁止上传密钥及隐私信息。默认有 65 项默认展示的接口，在线接口依赖上游配额和网络。详情见 OPERATIONS.md。
 
 ## 支付接入
 
@@ -57,9 +57,10 @@ curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
 - v0.2.0 会员、管理、支付与赞助。
 - v0.3.0 增加外部数据、瀑布流、分类搜索、深色模式、限流、SEO 和交易测试。保留旧版本用于回滚。
 - v0.4.0 至 v0.8.0 新增工具、图片处理、运营与财务功能。
-- v1.0.0 为本轮交付版本。升级前备份旧二进制和 stream.db，先在副本上演练。
+- v1.0.0 提供运营、支付与卡密功能。
+- v1.1.0 新增独立左侧导航后台、15 个接口、首页专题、随机探索与一键复制。升级前备份旧二进制和 stream.db，先在副本上演练。
 
-百度 SEO 技能本地 check 检查默认首页、开发文档及 50 个详情页。站点地图 /sitemap.xml，抓取说明 /robots.txt。上线后检查正式域名、反代和更新日期，再决定是否提交。更新内容时同步修改 public.go 的 updated。
+百度 SEO 技能本地 check 检查默认首页、开发文档及 65 个详情页。站点地图 /sitemap.xml，抓取说明 /robots.txt。上线后检查正式域名、反代和更新日期，再决定是否提交。更新内容时同步修改 public.go 的 updated。
 
 Apple Design 审查参考 layout.md › Visual hierarchy 的 “Order content by relative importance.” 和 buttons.md › Best practices 的 “Make buttons easy for people to use.”。先显示搜索与核心数据，操作控件最小高度 44 CSS 像素，窄屏改为单列，支持键盘焦点、深色与减少动画偏好。未做真机或读屏器认证。
 

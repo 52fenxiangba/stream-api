@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"encoding/json"
 	"github.com/dchest/captcha"
 	bolt "go.etcd.io/bbolt"
 	"html/template"
@@ -17,7 +18,7 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"money": money, "offer": offer}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "money": money, "offer": offer, "height": barHeight}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
@@ -26,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Dashboard
 	Sponsors                      []string
 	Prev, Next, Income, Joins     int
 	Plans                         []Plan
@@ -33,7 +35,7 @@ type Page struct {
 	Trend                         []Day
 	Peak                          int
 	Groups                        []string
-	Hot                           []API
+	Latest, Hot                   []API
 	Site                          Settings
 	Date                          string
 	Me                            User
@@ -58,7 +60,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 					a.Sample = strings.TrimSpace(strings.Split(env("SITE_DOMAINS"), ",")[0])
 				}
 			}
-			if (a.Off || a.Missing) && r.URL.Path != "/admin" {
+			if a.Off || a.Missing {
 				continue
 			}
 			p.Items = append(p.Items, a)
@@ -82,16 +84,16 @@ func page(w http.ResponseWriter, r *http.Request) {
 				p.Groups = append(p.Groups, a.Group)
 			}
 		}
+		p.Latest = append([]API(nil), p.Items...)
+		sort.SliceStable(p.Latest, func(i, j int) bool { return p.Latest[i].Seq > p.Latest[j].Seq })
+		p.Latest = p.Latest[:min(4, len(p.Latest))]
 		p.Hot = append([]API(nil), p.Items...)
 		sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
 		p.Hot = p.Hot[:min(4, len(p.Hot))]
 		populate(t, r, &p)
 		return nil
 	})
-	if p.Path == "/admin" && !p.Me.Admin {
-		http.Redirect(w, r, "/admin/login", 303)
-		return
-	}
+
 	if p.Path == "/member" && p.Me.Name == "" {
 		http.Redirect(w, r, "/login", 303)
 		return
@@ -141,13 +143,15 @@ func main() {
 func routes() http.Handler {
 	m := http.NewServeMux()
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
-	for _, path := range []string{"/guide", "/plans", "/login", "/register", "/member", "/admin", "/admin/login", "/sponsor"} {
+	for _, path := range []string{"/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
+	m.HandleFunc("GET /admin", adminPage)
+	m.HandleFunc("GET /admin/{section}", adminPage)
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })
-	for _, file := range []string{"site.css", "site.js", "river.svg"} {
+	for _, file := range []string{"site.css", "site.js", "river.svg", "admin.css", "admin.js"} {
 		m.Handle("GET /ui/"+file, http.FileServerFS(files))
 	}
 	m.HandleFunc("GET /robots.txt", robots)

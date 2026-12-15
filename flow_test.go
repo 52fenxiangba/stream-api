@@ -68,8 +68,8 @@ func TestForms(t *testing.T) {
 		t.Fatal(e)
 	}
 	submit("/admin/login", url.Values{"op": {"admin-login"}, "name": {"admin"}, "pass": {pw}}, 303)
-	submit("/admin", url.Values{"op": {"adjust"}, "id": {"streamuser"}, "delta": {"100"}, "days": {"0"}, "reason": {"test"}}, 303)
-	submit("/admin", url.Values{"op": {"backup"}, "pass": {pw}}, 200)
+	submit("/admin/users", url.Values{"op": {"adjust"}, "id": {"streamuser"}, "delta": {"100"}, "days": {"0"}, "reason": {"test"}}, 303)
+	submit("/admin/backup", url.Values{"op": {"backup"}, "pass": {pw}}, 200)
 }
 func TestMetricsAndQuota(t *testing.T) {
 	setup(t)

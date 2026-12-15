@@ -9,7 +9,7 @@
 
 ## 数据源
 
-默认首页显示 50 项。未配置的 11 项在后台显示待配置，不进入默认目录或站点地图。
+默认首页显示 65 项。未配置的 11 项在后台显示待配置，不进入默认目录或站点地图。
 
 | 接口 | 开放条件 |
 |---|---|
@@ -39,3 +39,37 @@ ENABLE_REFUNDS=1 后管理员才可输入订单号及验证码发起全额退款
 2. 用单独目录复制旧库，关闭真实商户环境变量与自动查单。运行新版，首次启动建立订单索引。检查旧用户、订单、余额、接口权限、统计值和站点地图。迁移不会重写旧订单，也不会根据旧订单再次充值。
 3. 正式切换时停掉旧进程，保留工作目录和 stream.db，只替换程序，恢复权限后重启。检查 /、/guide、/sitemap.xml、登录、在线调试与管理员统计。运行实例不能同时打开同一数据库。
 4. 如需回滚，先停服并另存当前库，核对切换后的新增交易与卡密。将备份程序及对应的 stream.db 恢复到工作目录，确认权限再启动。不要在发生新交易后直接覆盖数据库。备份恢复采用停服文件替换，不开放在线上传覆盖数据库。
+
+## v1.1.0 后台及新接口
+
+从 /admin/login 登录，/admin 进入概览。左栏按工作台、接口服务、会员与财务、站点与系统分组，手机点左上角菜单。各功能可直接收藏独立地址。
+
+| 页面 | 后台路径 |
+|---|---|
+| 运营概览 | /admin/overview |
+| 接口管理、添加 | /admin/apis、/admin/new |
+| 会员、套餐、卡密 | /admin/users、/admin/plans、/admin/cards |
+| 订单、流水 | /admin/orders、/admin/finance |
+| 友链、站点与公告 | /admin/links、/admin/settings |
+| 操作日志、备份 | /admin/audit、/admin/backup |
+
+全部接口沿用 /v1/{id} 和 q 参数，详情路径为 /docs/{id}。新部署默认额外开放以下 15 项。升级前请检查自定义路径重名，旧配置在同 ID 上优先。热门按累计调用排序，最新按目录加入顺序。首页随机探索只在当前筛选结果中跳转，浏览文档不消耗 API 额度。
+
+| 本地处理 | 接口 ID |
+|---|---|
+| 拼音、繁简、全半角 | pinyin、han、width |
+| 农历转公历、球面距离 | lunar、distance |
+| 国家地区、国际拨号、货币信息 | country、calling、currency |
+| ISBN 校验、RGB 转换 | isbn、rgb |
+
+拼音与繁简转换分别使用 [go-pinyin](https://github.com/mozillazg/go-pinyin) 和 [OpenCC](https://github.com/longbridgeapp/opencc)。地区码使用 [countries](https://github.com/biter777/countries) 的内置数据。多音字与专名仍需人工校对。
+
+| 外部查询 | 接口 ID | 示例 |
+|---|---|---|
+| [PyPI](https://docs.pypi.org/api/json/) | pypi | flask |
+| [Go 公共代理](https://proxy.golang.org/) | gomod | golang.org/x/text |
+| [npm 周下载](https://github.com/npm/registry/blob/main/docs/download-counts.md) | downloads | vue |
+| [GitHub 仓库语言](https://docs.github.com/en/rest/repos/repos#list-repository-languages) | languages | golang/go |
+| [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | doi | 10.1038/nature12373 |
+
+外部查询会将参数传递给对应服务，默认缓存 1800 秒。请勿输入内部模块路径、未发布项目名或私密内容。未使用站长令牌，样例可公开调用，商用前须核对各服务的许可、配额以及隐私要求。Go 模块仅支持小写路径，DOI 支持常用格式。界面设计参考 [aa1.cn](https://api.aa1.cn/) 的随机接口、专题和最新列表，以及 [Public APIs](https://github.com/public-apis/public-apis) 和 [中文目录](https://github.com/llf007/public-apis-cn) 的分类思路。未复制站点资源或转发第三方聚合平台接口。

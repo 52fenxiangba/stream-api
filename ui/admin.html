@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}} · {{.Site.Name}} 管理后台</title><meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/ui/admin.css"></head>
+<body><a class="skip" href="#content">跳至主内容</a>
+<button class="backdrop" aria-label="关闭导航" hidden></button>
+<aside id="sidebar"><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#00a294"/><path d="M6 17C18 17 14 7 29 9M6 23C20 24 16 13 30 15M8 28C23 29 19 19 29 21" stroke="white" stroke-width="3" fill="none"/></svg>{{.Site.Name}}<button class="mobile" id="close" aria-label="关闭菜单">×</button></div>
+<nav aria-label="后台功能">{{range .Menu}}{{if .Group}}<small>{{.Group}}</small>{{end}}
+<a href="/admin/{{.ID}}" {{if eq $.Tab .ID}}aria-current="page"{{end}}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{.Icon}}"/></svg>{{.Name}}</a>{{end}}</nav>
+<form action="/action" method="post"><button name="op" value="logout">退出登录</button></form></aside>
+<div class="workspace"><header><button id="menu" class="mobile" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false">☰</button><span>管理后台　/　{{.Title}}</span><a href="/">访问前台 ↗</a><strong>{{.Me.Name}}</strong></header>
+<main id="content"><div class="heading"><h1>{{.Title}}</h1>{{if eq .Tab "overview"}}<a class="primary" href="/admin/new">＋ 新增接口</a>{{end}}</div>
+{{if eq .Tab "overview"}}
+<div class="stats"><article><small>今日调用</small><b>{{.Today.Calls}}</b><span>累计 {{.Total}} 次</span></article>
+<article><small>已开放接口</small><b>{{.Online}}</b><a href="/admin/apis">{{.Pending}} 待配置 · {{.Offline}} 已停用</a></article>
+<article><small>注册会员</small><b>{{.MemberCount}}</b><a href="/admin/users">今日新增 {{.Joins}} 人</a></article>
+<article><small>今日收款</small><b>¥{{money .Income}}</b><a href="/admin/finance">累计赞助 ¥{{money .Support}}</a></article></div>
+<div class="overview"><article><div class="head"><h2>近七日调用</h2><small>北京时间</small></div>
+<div class="chart">{{range .Trend}}<div title="{{.Date}} · {{.Calls}} 次调用 · {{.Errors}} 次失败"><b>{{.Calls}}</b><div class="bar" style="height:{{height .Calls $.Peak}}"></div><small>{{.Date}}</small></div>{{end}}</div>
+<div class="head"><small>今日失败 {{.Today.Errors}} 次</small><a href="/admin/audit">查看异常 →</a></div></article>
+<article><div class="head"><h2>热门接口</h2><a href="/admin/apis">全部 →</a></div>{{range .Hot}}<a class="line" href="/docs/{{.ID}}"><strong>{{.Icon}}</strong>{{.Name}}<span>{{.Calls}} 次</span></a>{{else}}<p>接口产生调用后，这里会按累计次数排名。</p>{{end}}</article></div>
+<article class="shortcuts"><h2>常用操作</h2><div><a href="/admin/orders">核对订单 ↗</a><a href="/admin/cards">生成卡密 ↗</a><a href="/admin/settings">发布公告 ↗</a><a href="/admin/backup">导出备份 ↗</a></div></article>
+{{else}}{{template "panels" .}}{{end}}</main></div>
+<script src="/ui/admin.js"></script></body></html>

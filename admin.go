@@ -1,0 +1,149 @@
+package main
+
+import (
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"html/template"
+	"log"
+	"net/http"
+	"sort"
+	"time"
+)
+
+type menuItem struct{ ID, Name, Group, Icon string }
+
+var adminMenu = []menuItem{
+	{"overview", "运营概览", "工作台", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},
+	{"apis", "接口管理", "接口服务", "M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"},
+	{"new", "新增接口", "", "M12 4v16M4 12h16"},
+	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
+	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
+	{"cards", "卡密生成", "", "M2 5h20v14H2z M2 10h20M6 15h4"},
+	{"orders", "订单管理", "", "M5 3h14v18l-4-2-3 2-3-2-4 2z M9 8h6M9 13h6"},
+	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
+	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
+	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
+	{"audit", "操作日志", "", "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"},
+	{"backup", "数据备份", "", "M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"},
+}
+
+type Dashboard struct {
+	Tab                                   string
+	Menu                                  []menuItem
+	Pending, Online, Offline, MemberCount int
+	Today                                 Metrics
+}
+
+func adminPage(w http.ResponseWriter, r *http.Request) {
+	p := Page{Path: "/admin", Dashboard: Dashboard{Tab: r.PathValue("section"), Menu: adminMenu}}
+	if p.Tab == "" {
+		p.Tab = "overview"
+	}
+	for _, item := range adminMenu {
+		if p.Tab == item.ID {
+			p.Title = item.Name
+		}
+	}
+	if p.Title == "" {
+		http.NotFound(w, r)
+		return
+	}
+	err := db.View(func(t *bolt.Tx) error {
+		p.Me = current(t, r)
+		if !p.Me.Admin {
+			return nil
+		}
+		p.Site = settings(t)
+		switch p.Tab {
+		case "overview", "apis":
+			p.Items = list(t)
+			for _, a := range p.Items {
+				p.Total += a.Calls
+				if a.Off {
+					p.Offline++
+				} else if a.Missing {
+					p.Pending++
+				} else {
+					p.Online++
+				}
+			}
+			if p.Tab == "apis" {
+				break
+			}
+			p.Income = read[int](t, "income:"+today())
+			p.Joins = read[int](t, "joins:"+today())
+			p.Support = read[int](t, "support")
+			c := t.Bucket([]byte("site")).Cursor()
+			for k, _ := c.Seek([]byte("user:")); len(k) >= 5 && string(k[:5]) == "user:"; k, _ = c.Next() {
+				p.MemberCount++
+			}
+			for i := 6; i >= 0; i-- {
+				d := dateAgo(i)
+				m := read[Metrics](t, "daily:"+d)
+				p.Trend = append(p.Trend, Day{d[5:], m})
+				p.Peak = max(p.Peak, m.Calls, 1)
+				p.Today = m
+			}
+			for _, a := range p.Items {
+				if !a.Off && !a.Missing && a.Calls > 0 {
+					p.Hot = append(p.Hot, a)
+				}
+			}
+			sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
+			p.Hot = p.Hot[:min(len(p.Hot), 6)]
+		case "users":
+			p.Users = scan[User](t, "user:")
+			for i := range p.Users {
+				p.Users[i].Calls += read[int](t, "calls:"+p.Users[i].Name)
+			}
+		case "plans":
+			p.Plans = plans(t)
+		case "links":
+			p.Links = scan[Link](t, "link:")
+		case "orders":
+			orderPage(t, r, &p)
+		case "finance":
+			p.Finance = read[[]string](t, "finance")
+		case "audit":
+			p.Audit = read[[]string](t, "audit")
+		}
+		if p.Tab != "overview" && p.Tab != "audit" && p.Tab != "finance" {
+			challenge(&p)
+		}
+		return nil
+	})
+	if err != nil {
+		http.Error(w, "后台暂不可用", 500)
+		return
+	}
+	if !p.Me.Admin {
+		http.Redirect(w, r, "/admin/login", 303)
+		return
+	}
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if err = tpl.ExecuteTemplate(w, "admin.html", p); err != nil {
+		log.Print(err)
+	}
+}
+func barHeight(calls, peak int) template.CSS {
+	return template.CSS(fmt.Sprintf("%.2f%%", float64(calls)*100/float64(max(1, peak))))
+}
+func adminReturn(op string) string {
+	switch op {
+	case "api", "new":
+		return "/admin/apis"
+	case "adjust", "toggle":
+		return "/admin/users"
+	case "plan":
+		return "/admin/plans"
+	case "settings":
+		return "/admin/settings"
+	case "link", "unlink":
+		return "/admin/links"
+	case "check", "refund":
+		return "/admin/orders"
+	}
+	return "/member"
+}
+
+func dateAgo(n int) string { return time.Now().In(zone).AddDate(0, 0, -n).Format(time.DateOnly) }
