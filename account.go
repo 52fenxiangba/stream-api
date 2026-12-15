@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
+
 	"strings"
 	"sync"
 	"time"
@@ -174,17 +174,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	case "/sponsor":
 		p.Title = "赞助溪流"
 	}
-	if p.Path == "/member" || p.Path == "/admin" || p.Path == "/sponsor" {
-		for _, o := range scan[Order](t, "order:") {
-			if p.Path == "/admin" && p.Me.Admin || o.Owner == p.Me.Name && p.Me.Name != "" {
-				p.Orders = append(p.Orders, o)
-			}
-			if o.Paid && o.Kind == "赞助" {
-				p.Support += o.Amount
-			}
-		}
+	if p.Path == "/admin" || p.Path == "/member" || p.Path == "/sponsor" {
+		orderPage(t, r, p)
 	}
-	sort.Slice(p.Orders, func(i, j int) bool { return p.Orders[i].Created > p.Orders[j].Created })
 	if p.Path != "/" && p.Item.ID == "" {
 		challenge(p)
 		p.Channels = channels()
@@ -226,6 +218,9 @@ func action(w http.ResponseWriter, r *http.Request) {
 				if read[User](t, "user:"+name).Name != "" {
 					return fmt.Errorf("duplicate")
 				}
+				if e := put(t, "joins:"+today(), read[int](t, "joins:"+today())+1); e != nil {
+					return e
+				}
 				return saveUser(t, u)
 			}) != nil {
 				bad("无法注册，请换个用户名")
@@ -258,6 +253,34 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Name == "" {
 		goTo("/login")
+		return
+	}
+	if u.Admin && (op == "refund" || op == "check") {
+		if e := reconcile(r); e != nil {
+			bad(e.Error())
+			return
+		}
+		goTo("/admin#orders")
+		return
+	}
+	if op == "backup" && u.Admin {
+		if subtle.ConstantTimeCompare([]byte(hash(f("pass"), u.Salt)), []byte(u.Hash)) != 1 {
+			bad("请重新核对管理员密码")
+			return
+		}
+		if db.Update(func(t *bolt.Tx) error { return event(t, "audit", "管理员导出数据库") }) != nil {
+			bad("无法记录导出")
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment; filename=stream-"+today()+".db")
+		if e := db.View(func(t *bolt.Tx) error {
+			w.Header().Set("Content-Length", fmt.Sprint(t.Size()))
+			_, e := t.WriteTo(w)
+			return e
+		}); e != nil {
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
 	if op == "pay" {

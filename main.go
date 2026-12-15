@@ -25,6 +25,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Prev, Next, Income, Joins     int
 	Plans                         []Plan
 	Audit, Wallet, Usage, Finance []string
 	Trend                         []Day
@@ -111,6 +112,9 @@ func main() {
 	}
 	defer db.Close()
 	if e = db.Update(func(t *bolt.Tx) error { _, e := t.CreateBucketIfNotExists([]byte("site")); return e }); e != nil {
+		log.Fatal(e)
+	}
+	if e = db.Update(migrate); e != nil {
 		log.Fatal(e)
 	}
 	if e = db.Update(initAdmin); e != nil {

@@ -142,6 +142,7 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	return put(t, k, v)
 }
 
+var errMaintenance = fmt.Errorf("接口维护中")
 var errQuota = fmt.Errorf("调用额度已用尽")
 
 func call(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +152,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 	var user User
 	e := db.Update(func(t *bolt.Tx) error {
 		if settings(t).Maintenance {
-			return nil
+			return errMaintenance
 		}
 		user = current(t, r)
 		for _, v := range definitions(t) {
@@ -165,6 +166,10 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		return reserve(t, r, user)
 	})
+	if e == errMaintenance {
+		jsonReply(w, 503, "接口维护中")
+		return
+	}
 	if e == errQuota {
 		jsonReply(w, 429, e.Error())
 		return

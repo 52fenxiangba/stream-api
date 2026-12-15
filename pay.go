@@ -28,6 +28,7 @@ import (
 )
 
 type Order struct {
+	Refund                                   string
 	ID, Owner, Kind, Channel, Created, Trade string
 	Amount                                   int
 	Paid                                     bool
@@ -120,7 +121,12 @@ func checkout(w http.ResponseWriter, r *http.Request, u User) {
 	notify := base + "/notify/" + c
 	subject := "溪流API" + o.Kind
 	fail := func() { http.Error(w, "下单失败，请检查商户配置或稍后重试", 502) }
-	if db.Update(func(t *bolt.Tx) error { return put(t, "order:"+o.ID, o) }) != nil {
+	if db.Update(func(t *bolt.Tx) error {
+		if e := indexOrder(t, o); e != nil {
+			return e
+		}
+		return put(t, "order:"+o.ID, o)
+	}) != nil {
 		fail()
 		return
 	}
@@ -247,12 +253,18 @@ func settle(c, id, trade, amount string) error {
 				return invalid
 			}
 			u.Balance += o.Amount
+			if e := ledger(t, u, "充值 "+o.ID, o.Amount); e != nil {
+				return e
+			}
 			if e := saveUser(t, u); e != nil {
 				return e
 			}
 		}
 		o.Trade = trade
 		o.Paid = true
+		if e := recordPaid(t, o); e != nil {
+			return e
+		}
 		if e := put(t, key, id); e != nil {
 			return e
 		}

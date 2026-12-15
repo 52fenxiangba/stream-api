@@ -1,0 +1,163 @@
+package main
+
+import (
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func indexOrder(t *bolt.Tx, o Order) error {
+	for _, prefix := range []string{"all:", "own:" + o.Owner + ":"} {
+		if e := put(t, prefix+o.Created+":"+o.ID, o.ID); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func migrate(t *bolt.Tx) error {
+	if read[bool](t, "order-index-v1") {
+		return nil
+	}
+	total := 0
+	for _, o := range scan[Order](t, "order:") {
+		if e := indexOrder(t, o); e != nil {
+			return e
+		}
+		if o.Paid && o.Kind == "赞助" && o.Refund != "已退款" {
+			total += o.Amount
+		}
+	}
+	if e := put(t, "support", total); e != nil {
+		return e
+	}
+	return put(t, "order-index-v1", true)
+}
+func orderPage(t *bolt.Tx, r *http.Request, p *Page) {
+	p.Support = read[int](t, "support")
+	p.Income = read[int](t, "income:"+today())
+	p.Joins = read[int](t, "joins:"+today())
+	if p.Me.Name == "" {
+		return
+	}
+	prefix := "own:" + p.Me.Name + ":"
+	if p.Me.Admin && p.Path == "/admin" {
+		prefix = "all:"
+	}
+	n, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	n = min(100000, max(1, n))
+	if n > 1 {
+		p.Prev = n - 1
+	}
+	c := t.Bucket([]byte("site")).Cursor()
+	k, _ := c.Seek([]byte(prefix + "~"))
+	if k == nil {
+		k, _ = c.Last()
+	} else {
+		k, _ = c.Prev()
+	}
+	for i := 0; strings.HasPrefix(string(k), prefix); k, _ = c.Prev() {
+		i++
+		if i <= (n-1)*20 {
+			continue
+		}
+		if i > n*20 {
+			p.Next = n + 1
+			break
+		}
+		o := read[Order](t, "order:"+read[string](t, string(k)))
+		if o.Owner == p.Me.Name || p.Me.Admin && p.Path == "/admin" {
+			p.Orders = append(p.Orders, o)
+		}
+	}
+}
+func recordPaid(t *bolt.Tx, o Order) error {
+	if o.Kind == "赞助" {
+		if e := put(t, "support", read[int](t, "support")+o.Amount); e != nil {
+			return e
+		}
+	}
+	if e := put(t, "income:"+today(), read[int](t, "income:"+today())+o.Amount); e != nil {
+		return e
+	}
+	return event(t, "finance", o.Kind+"到账 · "+o.ID+" · ¥"+money(o.Amount))
+}
+func beginRefund(t *bolt.Tx, o *Order) error {
+	if !o.Paid || o.Refund != "" || o.Amount <= 0 {
+		return fmt.Errorf("订单无法退款")
+	}
+	if o.Kind == "充值" {
+		u := read[User](t, "user:"+o.Owner)
+		if u.Balance < o.Amount {
+			return fmt.Errorf("可退余额不足")
+		}
+		u.Balance -= o.Amount
+		if e := ledger(t, u, "退款冻结 "+o.ID, -o.Amount); e != nil {
+			return e
+		}
+		if e := saveUser(t, u); e != nil {
+			return e
+		}
+	}
+	o.Refund = "退款待核对"
+	return put(t, "order:"+o.ID, *o)
+}
+func finishRefund(id string) error {
+	return db.Update(func(t *bolt.Tx) error {
+		o := read[Order](t, "order:"+id)
+		if o.Refund == "已退款" {
+			return nil
+		}
+		if o.Refund != "退款待核对" {
+			return fmt.Errorf("状态不符")
+		}
+		if o.Kind == "赞助" {
+			if e := put(t, "support", read[int](t, "support")-o.Amount); e != nil {
+				return e
+			}
+		}
+		o.Refund = "已退款"
+		if e := event(t, "finance", "原路退回 "+id+" · ¥"+money(o.Amount)); e != nil {
+			return e
+		}
+		return put(t, "order:"+id, o)
+	})
+}
+func reconcile(r *http.Request) error {
+	op, id := r.PostFormValue("op"), r.PostFormValue("id")
+	var o Order
+	err := db.Update(func(t *bolt.Tx) error {
+		user := current(t, r)
+		o = read[Order](t, "order:"+id)
+		if !user.Admin || o.ID == "" || !ready(o.Channel) {
+			return fmt.Errorf("渠道未配置或订单无效")
+		}
+		if e := event(t, "audit", user.Name+" · "+op+" · "+id); e != nil {
+			return e
+		}
+		if op == "refund" {
+			if o.Channel == "epay" && !strings.HasPrefix(env("EPAY_API"), "https://") {
+				return fmt.Errorf("缺少易支付管理接口")
+			}
+			if r.PostFormValue("confirm") != id || env("ENABLE_REFUNDS") != "1" {
+				return fmt.Errorf("退款未开启或订单号不符")
+			}
+			return beginRefund(t, &o)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	trade, amount, ok := remoteOrder(o, op)
+	if !ok {
+		return fmt.Errorf("商户未确认，请核对渠道账单。退款中的余额保持冻结，请勿重复退款")
+	}
+	if o.Refund != "" {
+		return finishRefund(o.ID)
+	}
+	return settle(o.Channel, o.ID, trade, amount)
+}
+func stamp() string { return time.Now().In(zone).Format(time.DateTime) }
