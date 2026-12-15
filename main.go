@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	SearchData
 	Loyalty
 	Business
 	DeliveryPage
@@ -112,6 +113,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		portalPage(t, r, &p)
 		businessPage(t, r, &p)
 		loyaltyPage(t, &p)
+		searchDetails(t, &p)
 		return nil
 	})
 
@@ -142,8 +144,8 @@ func page(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method == "GET" && strings.Contains(strings.ToLower(r.UserAgent()), "baiduspider") && (p.Path == "/" || p.Item.ID != "" && !p.Item.NoIndex || p.Article.Slug != "" || p.Category != "" || p.Lesson.ID != "" || p.Path == "/ranking" || p.Path == "/guide" || p.Path == "/status") {
-		if err := db.Update(func(t *bolt.Tx) error { return spiderVisit(t, p) }); err != nil {
+	if bot := crawler(r.UserAgent()); r.Method == "GET" && bot != "" && (p.Path == "/" || p.Path == "/posts" && len(p.Articles) > 0 || p.Item.ID != "" && !p.Item.NoIndex || p.Article.Slug != "" || p.Category != "" || p.Lesson.ID != "" || p.Path == "/ranking" || p.Path == "/guide" || p.Path == "/status") {
+		if err := db.Update(func(t *bolt.Tx) error { return spiderVisit(t, p, bot) }); err != nil {
 			log.Print(err)
 		}
 	}
@@ -196,6 +198,10 @@ func main() {
 }
 
 func routes() http.Handler {
+	m := siteMux()
+	return protected(m)
+}
+func siteMux() *http.ServeMux {
 	m := http.NewServeMux()
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
 	for _, path := range []string{"/recover", "/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
@@ -226,6 +232,9 @@ func routes() http.Handler {
 	m.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) { jsonReply(w, 404, "接口不存在") })
 	m.HandleFunc("GET /v1/{id}", call)
 	m.HandleFunc("POST /v1/{id}", call)
+	return m
+}
+func protected(m *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

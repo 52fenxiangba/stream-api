@@ -104,9 +104,10 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 	items := definitions(t)
 	for i, a := range items {
 		if a.ID == f("id") {
-			if len([]rune(f("seo"))) > 19 || len([]rune(f("keywords"))) > 120 {
-				return fmt.Errorf("请缩短标题和关键词")
+			if len([]rune(f("seo"))) > 60 || len([]rune(f("seodesc"))) > 200 || len([]rune(f("keywords"))) > 120 {
+				return fmt.Errorf("请缩短标题、描述或关键词")
 			}
+			items[i].SEODesc = strings.TrimSpace(f("seodesc"))
 			items[i].SEO = strings.TrimSpace(f("seo"))
 			items[i].Keywords = strings.TrimSpace(f("keywords"))
 			items[i].NoIndex = f("noindex") != ""

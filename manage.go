@@ -189,7 +189,8 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		a.NoIndex = f("noindex") != ""
 		a.Keywords = f("keywords")
 		a.SEO = f("seo")
-		if strings.ContainsAny(a.Group, "/?#\\") || a.Group == "" || len([]rune(a.Group)) > 14 || a.Name == "" || len([]rune(a.Name)) > 18 || a.Desc == "" || len([]rune(a.Desc)) > 200 || len([]rune(a.SEO)) > 19 || a.Rank < 0 || a.Rank > 10000 {
+		a.SEODesc = f("seodesc")
+		if strings.ContainsAny(a.Group, "/?#\\") || a.Group == "" || len([]rune(a.Group)) > 14 || a.Name == "" || len([]rune(a.Name)) > 18 || a.Desc == "" || len([]rune(a.Desc)) > 200 || len([]rune(a.SEO)) > 60 || len([]rune(a.SEODesc)) > 200 || len([]rune(a.Keywords)) > 120 || a.Rank < 0 || a.Rank > 10000 {
 			return bad
 		}
 		if a.Configurable() || op == "new" {

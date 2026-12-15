@@ -10,9 +10,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
-const releaseVersion = "2.2.0"
+const releaseVersion = "2.3.0"
 
 type Perks struct {
 	Name                      string
@@ -45,6 +46,7 @@ func channelPolicy(t *bolt.Tx, c string) ChannelPolicy {
 }
 
 type Post struct {
+	PublishAt, APIID                                    string `json:",omitempty"`
 	Slug, Kind, Title, Summary, Body, Updated, Revision string
 	Live                                                bool
 }
@@ -67,12 +69,23 @@ type Growth struct {
 	BackupAdmin
 }
 
+func (a Post) State() string {
+	if !a.Live {
+		return "草稿"
+	}
+	if !a.Visible() {
+		return "定时"
+	}
+	return "已发布"
+}
+func (a Post) Visible() bool       { return a.Live && a.PublishAt <= strings.Replace(stamp(), " ", "T", 1) }
+func (a Post) DisplayDate() string { return max(a.Updated, strings.Replace(a.PublishAt, "T", " ", 1)) }
 func published(t *bolt.Tx, all bool) []Post {
 	rows := scan[Post](t, "post:")
 	if !all {
-		rows = slices.DeleteFunc(rows, func(v Post) bool { return !v.Live })
+		rows = slices.DeleteFunc(rows, func(v Post) bool { return !v.Visible() })
 	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Updated > rows[j].Updated })
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].DisplayDate() > rows[j].DisplayDate() })
 	return rows
 }
 func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
@@ -89,7 +102,14 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Available[c] = ready(c)
 		}
 	case "posts":
+		p.Items = list(t)
 		p.Articles = published(t, true)
+		p.Search = strings.TrimSpace(q.Get("q"))
+		if p.Search != "" {
+			p.Articles = slices.DeleteFunc(p.Articles, func(a Post) bool {
+				return !strings.Contains(strings.ToLower(strings.Join([]string{a.Title, a.Slug, a.Kind, a.APIID, a.State()}, " ")), strings.ToLower(p.Search))
+			})
+		}
 		p.Editing = read[Post](t, "post:"+q.Get("edit"))
 	case "baidu":
 		p.SearchAdmin = searchAdmin(t)
@@ -103,11 +123,11 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 		}
 	}
 	if slug := r.PathValue("slug"); slug != "" {
-		if a := read[Post](t, "post:"+slug); a.Live {
+		if a := read[Post](t, "post:"+slug); a.Visible() {
 			p.Article = a
 			p.Title = a.Title
 			p.Desc = a.Summary
-			p.Date = a.Updated[:10]
+			p.Date = a.DisplayDate()[:10]
 		}
 	}
 	switch p.Path {
@@ -267,7 +287,15 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 		}
 		return put(t, "catalog", items)
 	case "post":
-		a := Post{id, f("kind"), f("title"), f("summary"), f("body"), stamp(), uuid(), f("live") != ""}
+		a := Post{Slug: id, Kind: f("kind"), Title: f("title"), Summary: f("summary"), Body: f("body"), Updated: stamp(), Revision: uuid(), Live: f("live") != "", APIID: f("apiid"), PublishAt: f("publishat")}
+		if a.PublishAt != "" {
+			if _, err := time.ParseInLocation("2006-01-02T15:04", a.PublishAt, zone); err != nil {
+				return bad
+			}
+		}
+		if a.APIID != "" && !slices.ContainsFunc(definitions(t), func(v API) bool { return v.ID == a.APIID }) {
+			return bad
+		}
 		if !postSlug.MatchString(id) || a.Kind != "资讯" && a.Kind != "教程" || a.Title == "" || len([]rune(a.Title)) > 24 || a.Summary == "" || len([]rune(a.Summary)) > 160 || a.Body == "" || len([]rune(a.Body)) > 20000 {
 			return bad
 		}

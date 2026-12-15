@@ -15,8 +15,9 @@ import (
 )
 
 type CategoryConfig struct {
-	Name, Icon  string
-	Rank, Count int
+	SEO, Keywords, SEODesc string `json:",omitempty"`
+	Name, Icon             string
+	Rank, Count            int
 }
 type KeyRule struct{ Key, IPs, Scope string }
 type Verification struct{ Account, Legal, Ref, State, When, Note string }
@@ -152,7 +153,11 @@ func saveGroup(t *bolt.Tx, r *http.Request, op string) error {
 			return e
 		}
 	}
-	return put(t, "group:"+name, CategoryConfig{Name: name, Icon: icon, Rank: rank})
+	g := CategoryConfig{Name: name, Icon: icon, Rank: rank, SEO: strings.TrimSpace(f("seo")), Keywords: strings.TrimSpace(f("keywords")), SEODesc: strings.TrimSpace(f("seodesc"))}
+	if len([]rune(g.SEO)) > 60 || len([]rune(g.Keywords)) > 120 || len([]rune(g.SEODesc)) > 200 {
+		return fmt.Errorf("请缩短分类 SEO 标题、关键词或描述")
+	}
+	return put(t, "group:"+name, g)
 }
 func checkin(t *bolt.Tx, n string, now time.Time) (int, error) {
 	d := now.In(zone)

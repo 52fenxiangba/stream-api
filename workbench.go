@@ -46,7 +46,7 @@ var workbenchTools = []API{
 	{ID: "arcdegree", Name: "圆心角", Group: "数值分析", Icon: "圆", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入半径和弧长，计算圆心角度数。"},
 	{ID: "capsule", Name: "胶囊体积", Group: "数值分析", Icon: "胶", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入半径和中间圆柱段长度，计算含两端半球的体积。"},
 	{ID: "torussurface", Name: "圆环面面积", Group: "数值分析", Icon: "圆", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入管中心轨迹半径及管截面半径，要求前者较大。"},
-	{ID: "torusvolume", Name: "圆环体积", Group: "数值分析", Icon: "圆", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入管中心轨迹半径及管截面半径，要求前者较大。"},
+	{ID: "torusvolume", SEODesc: "根据圆环主半径和管截面半径计算圆环体积，主半径须大于管截面半径。", Name: "圆环体积", Group: "数值分析", Icon: "圆", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入管中心轨迹半径及管截面半径，要求前者较大。"},
 	{ID: "pyramid", Name: "正四棱锥体积", Group: "数值分析", Icon: "正", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入底边长及垂直高度，计算体积。"},
 	{ID: "pyramidsurface", Name: "正四棱锥表面积", Group: "数值分析", Icon: "正", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入底边长和垂直高度，计算含底面的总面积。"},
 	{ID: "prism", Name: "正三棱柱体积", Group: "数值分析", Icon: "正", Field: "两个正数用逗号分隔，范围 0.000001 至 1000000", Sample: "6,4", Desc: "输入正三角形边长和柱高，计算体积。"},
@@ -112,7 +112,7 @@ var workbenchTools = []API{
 	{ID: "rowsize", Name: "记录字节统计", Group: "开发工具", Icon: "记", Field: "输入由 JSON 对象组成的非空数组", Sample: "[{\"id\":1,\"city\":\"杭州\"},{\"id\":2,\"city\":\"南京\"}]", Desc: "返回逐行紧凑序列化后的字节数。"},
 	{ID: "rowwidth", Name: "记录字段数量", Group: "开发工具", Icon: "记", Field: "输入由 JSON 对象组成的非空数组", Sample: "[{\"id\":1,\"city\":\"杭州\"},{\"id\":2,\"city\":\"南京\"}]", Desc: "返回各记录顶层字段数量。"},
 	{ID: "rowindex", Name: "对象行号索引", Group: "开发工具", Icon: "对", Field: "输入由 JSON 对象组成的非空数组", Sample: "[{\"id\":1,\"city\":\"杭州\"},{\"id\":2,\"city\":\"南京\"}]", Desc: "以从一开始的行号字符串为键生成对象。"},
-	{ID: "rowhash", Name: "逐行摘要", Group: "开发工具", Icon: "逐", Field: "输入由 JSON 对象组成的非空数组", Sample: "[{\"id\":1,\"city\":\"杭州\"},{\"id\":2,\"city\":\"南京\"}]", Desc: "对每行按键排序后的紧凑JSON计算SHA256摘要。"},
+	{ID: "rowhash", SEO: "JSON 数组逐行摘要接口", Name: "逐行摘要", Group: "开发工具", Icon: "逐", Field: "输入由 JSON 对象组成的非空数组", Sample: "[{\"id\":1,\"city\":\"杭州\"},{\"id\":2,\"city\":\"南京\"}]", Desc: "对每行按键排序后的紧凑JSON计算SHA256摘要。"},
 }
 
 func workbenchResult(a API, q string) (any, int) {

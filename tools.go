@@ -31,6 +31,7 @@ type Options struct {
 	Fee, Share                                int
 	SuperOnly                                 bool
 	Endpoint, Param, FieldPath, Keywords, SEO string
+	SEODesc                                   string `json:",omitempty"`
 	Seq, TTL, Rank, Avg, Last                 int
 	Featured, NoIndex, Upload, Missing        bool
 }

@@ -341,6 +341,13 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo("/admin/exceptions")
 		return
 	}
+	if u.Admin && op == "seoscan" {
+		if scanActive.CompareAndSwap(false, true) {
+			go runSEOScan(f("external") == "1")
+		}
+		goTo("/admin/spiders")
+		return
+	}
 	if u.Admin && (op == "refund" || op == "check") {
 		if e := reconcile(r); e != nil {
 			bad(e.Error())

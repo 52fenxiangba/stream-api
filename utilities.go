@@ -62,7 +62,7 @@ var utilities = []API{
 	{ID: "week", Name: "ISO周序", Group: "日期工具", Icon: "I", Sample: "2026-12-15", Desc: "查询日期所属的ISO周年及周数。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 查询日期所属的ISO周年及周数"},
 	{ID: "ordinal", Name: "年内日序", Group: "日期工具", Icon: "年", Sample: "2026-12-15", Desc: "计算指定日期是当年第几天。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 计算指定日期是当年第几天"},
 	{ID: "monthdays", Name: "月份天数", Group: "日期工具", Icon: "月", Sample: "2024-02-10", Desc: "计算输入日期所在月份的总天数。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 计算输入日期所在月份的总天数"},
-	{ID: "dategap", Name: "日期间隔", Group: "日期工具", Icon: "日", Sample: "2026-01-01,2026-12-31", Desc: "计算第二个日期减第一个日期的天数。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 计算第二个日期减第一个日期的天数"},
+	{ID: "dategap", SEO: "两个日期相差天数计算接口", Name: "日期间隔", Group: "日期工具", Icon: "日", Sample: "2026-01-01,2026-12-31", Desc: "计算第二个日期减第一个日期的天数。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 计算第二个日期减第一个日期的天数"},
 	{ID: "dateadd", Name: "日期推算", Group: "日期工具", Icon: "日", Sample: "2026-12-15,30", Desc: "按逗号后的正负天数推算日期。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 按逗号后的正负天数推算日期"},
 	{ID: "quarter", Name: "季度查询", Group: "日期工具", Icon: "季", Sample: "2026-12-15", Desc: "计算输入日期所属的自然季度。", Field: "日期格式 YYYY-MM-DD，示例输入见下方 → 计算输入日期所属的自然季度"},
 	{ID: "stats", Name: "数列统计", Group: "数学计算", Icon: "数", Sample: "1,4,2,9", Desc: "计算逗号分隔数值的极值、均值、总和及中位数。", Field: "示例输入见下方 → 计算逗号分隔数值的极值、均值、总和及中位数"},

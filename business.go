@@ -35,6 +35,7 @@ func (a Advert) State() string {
 }
 
 type SpiderDay struct {
+	Bing, Google      int
 	Day               string
 	Home, Docs, Other int
 }
@@ -133,9 +134,12 @@ func (o Order) Exception() string {
 	}
 	return ""
 }
-func spiderVisit(t *bolt.Tx, p Page) error {
+func spiderVisit(t *bolt.Tx, p Page, bot string) error {
 	d := today()
 	k := "spider:" + d
+	if bot != "百度" {
+		k = bot + k
+	}
 	s := read[SpiderDay](t, k)
 	switch {
 	case p.Path == "/":
@@ -187,11 +191,22 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Slots = append(p.Slots, a)
 		}
 	case "spiders":
-		p.IndexedPaths = len(indexPages(t))
+		p.Scanning = scanActive.Load()
+		p.Report = read[SEOReport](t, "seo-report")
+		for _, v := range searchAdmin(t).Index {
+			p.IndexedPaths++
+			if v.Sent == "" {
+				p.PendingPush++
+			}
+		}
 		for i := 0; i < 14; i++ {
 			d := dateAgo(i)
 			s := read[SpiderDay](t, "spider:"+d)
 			s.Day = d
+			s.Bing = read[SpiderDay](t, "必应spider:"+d).Total()
+			s.Google = read[SpiderDay](t, "谷歌spider:"+d).Total()
+			p.BingTotal += s.Bing
+			p.GoogleTotal += s.Google
 			p.SpiderTotal += s.Total()
 			p.Crawls = append(p.Crawls, s)
 		}
