@@ -42,6 +42,8 @@ type SpiderDay struct {
 func (s SpiderDay) Total() int { return s.Home + s.Docs + s.Other }
 
 type Business struct {
+	Cash                                         CashDay
+	CashStart                                    string
 	Promo                                        Campaign
 	Credit, Successes, IndexedPaths, SpiderTotal int
 	FirstEligible                                bool
@@ -167,6 +169,13 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 		return
 	}
 	switch p.Tab {
+	case "overview", "reports":
+		day := p.ReportDay
+		if day == "" {
+			day = today()
+		}
+		p.Cash = cashDay(t, day)
+		p.CashStart = read[string](t, "cash-start")
 	case "campaigns":
 		p.Promo = read[Campaign](t, "campaign")
 	case "adverts":

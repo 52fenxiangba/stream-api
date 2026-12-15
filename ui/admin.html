@@ -12,7 +12,7 @@
 <div class="stats"><article><small>今日调用</small><b>{{.Today.Calls}}</b><span>累计 {{.Total}} 次</span></article>
 <article><small>已开放接口</small><b>{{.Online}}</b><a href="/admin/apis">{{.Pending}} 待配置 · {{.Offline}} 已停用</a></article>
 <article><small>注册会员</small><b>{{.MemberCount}}</b><a href="/admin/users">今日新增 {{.Joins}} 人</a></article>
-<article><small>今日收款</small><b>¥{{money .Income}}</b><a href="/admin/finance">累计赞助 ¥{{money .Support}}</a></article></div>
+<article><small>今日收款</small><b>¥{{money .Income}}</b><a href="/admin/reports">{{if eq .CashStart .Cash.Day}}升级后{{else}}净收 ¥{{money .Cash.Net}} · {{end}}退款 ¥{{money .Cash.Refunds}}</a><a href="/admin/finance">累计赞助 ¥{{money .Support}}</a></article></div>
 <div class="overview"><article><div class="head"><h2>近七日调用</h2><small>北京时间</small></div>
 <div class="chart">{{range .Trend}}<div title="{{.Date}} · {{.Calls}} 次调用 · {{.Errors}} 次失败"><b>{{.Calls}}</b><div class="bar" style="height:{{height .Calls $.Peak}}"></div><small>{{.Date}}</small></div>{{end}}</div>
 <div class="head"><small>今日失败 {{.Today.Errors}} 次</small><a href="/admin/audit">查看异常 →</a></div></article>

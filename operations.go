@@ -80,8 +80,8 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 	f := r.PostFormValue
 	if op == "probes" {
 		ids := r.PostForm["probe"]
-		if len(ids) > 10 {
-			return fmt.Errorf("最多选择十个接口")
+		if len(ids) > 100 {
+			return fmt.Errorf("最多选择一百个接口")
 		}
 		valid := map[string]bool{}
 		for _, a := range definitions(t) {
@@ -94,6 +94,9 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 			delete(valid, id)
 		}
 		if e := put(t, "autoPause", f("autoPause") == "1" && len(ids) > 0); e != nil {
+			return e
+		}
+		if e := put(t, "probe-offset", 0); e != nil {
 			return e
 		}
 		return put(t, "probes", ids)
@@ -115,9 +118,20 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 	}
 	return fmt.Errorf("找不到接口")
 }
+func nextBatch(targets []API, offset int) ([]API, int) {
+	if offset < 0 || offset >= len(targets) {
+		offset = 0
+	}
+	end := min(offset+10, len(targets))
+	next := end
+	if end == len(targets) {
+		next = 0
+	}
+	return targets[offset:end], next
+}
 func probeOnce() error {
 	var targets []API
-	if e := db.View(func(t *bolt.Tx) error {
+	if e := db.Update(func(t *bolt.Tx) error {
 		if settings(t).Maintenance {
 			return nil
 		}
@@ -130,7 +144,9 @@ func probeOnce() error {
 				targets = append(targets, a)
 			}
 		}
-		return nil
+		next := 0
+		targets, next = nextBatch(targets, read[int](t, "probe-offset"))
+		return put(t, "probe-offset", next)
 	}); e != nil {
 		return e
 	}

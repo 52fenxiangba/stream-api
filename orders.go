@@ -18,6 +18,9 @@ func indexOrder(t *bolt.Tx, o Order) error {
 	return nil
 }
 func migrate(t *bolt.Tx) error {
+	if err := migrateCash(t); err != nil {
+		return err
+	}
 	if !read[bool](t, "first-migration") {
 		for _, o := range scan[Order](t, "order:") {
 			if o.Paid && o.Kind == "充值" {
@@ -107,7 +110,7 @@ func recordPaid(t *bolt.Tx, o Order) error {
 			return e
 		}
 	}
-	if e := put(t, "income:"+today(), read[int](t, "income:"+today())+o.Amount); e != nil {
+	if e := recordCash(t, o, false); e != nil {
 		return e
 	}
 	return event(t, "finance", o.Kind+"到账 · "+o.ID+" · ¥"+money(o.Amount))
@@ -140,7 +143,7 @@ func beginRefund(t *bolt.Tx, o *Order) error {
 		}
 	}
 	o.Refund = "退款待核对"
-	return put(t, "order:"+o.ID, *o)
+	return trackRefund(t, o)
 }
 func finishRefund(id string) error {
 	return db.Update(func(t *bolt.Tx) error {
@@ -148,19 +151,7 @@ func finishRefund(id string) error {
 		if o.Refund == "已退款" {
 			return nil
 		}
-		if o.Refund != "退款待核对" {
-			return fmt.Errorf("状态不符")
-		}
-		if o.Kind == "赞助" {
-			if e := put(t, "support", read[int](t, "support")-o.Amount); e != nil {
-				return e
-			}
-		}
-		o.Refund = "已退款"
-		if e := event(t, "finance", "原路退回 "+id+" · ¥"+money(o.Amount)); e != nil {
-			return e
-		}
-		return put(t, "order:"+id, o)
+		return closeRefund(t, o, true)
 	})
 }
 func reconcile(r *http.Request) error {
@@ -174,6 +165,9 @@ func reconcile(r *http.Request) error {
 		}
 		if e := event(t, "audit", user.Name+" · "+op+" · "+id); e != nil {
 			return e
+		}
+		if o.Refund != "" && o.Refund != "退款待核对" {
+			return fmt.Errorf("退款已结案")
 		}
 		if op == "refund" {
 			if o.Channel == "epay" && !strings.HasPrefix(env("EPAY_API"), "https://") {
@@ -206,14 +200,7 @@ func pollPending() {
 		var pending []Order
 		cutoff := time.Now().In(zone).Add(-24 * time.Hour).Format(time.DateTime)
 		if e := db.View(func(t *bolt.Tx) error {
-			c := t.Bucket([]byte("site")).Cursor()
-			for k, _ := c.Seek([]byte("all:" + cutoff)); strings.HasPrefix(string(k), "all:"); k, _ = c.Next() {
-				o := read[Order](t, "order:"+read[string](t, string(k)))
-				if !ready(o.Channel) || o.Paid && o.Refund != "退款待核对" || o.Channel == "epay" && (o.Paid || env("EPAY_API") == "") {
-					continue
-				}
-				pending = append(pending, o)
-			}
+			pending = pendingOrders(t, cutoff)
 			return nil
 		}); e != nil {
 			continue

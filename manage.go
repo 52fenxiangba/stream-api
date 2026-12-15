@@ -158,7 +158,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 			}
 		}
 		if op == "new" {
-			if i >= 0 || !regexp.MustCompile("^[a-z][a-z0-9-]{1,30}$").MatchString(id) || len(items) >= 500 {
+			if i >= 0 || !regexp.MustCompile("^[a-z][a-z0-9-]{1,30}$").MatchString(id) || len(items)-len(catalog) >= 100 {
 				return bad
 			}
 			i = len(items)

@@ -50,6 +50,15 @@ func cached(a API, q string, load func() (any, int)) (any, int) {
 			}
 		}
 		d, s := load()
+		if (a.ID == "whois" || a.ID == "gomod") && a.Endpoint == "" && s >= 500 && ok && x.Status == 200 && time.Since(x.Expires) < 24*time.Hour {
+			if old, yes := x.Data.(map[string]any); yes {
+				data := map[string]any{"stale": true, "cached_until": x.Expires}
+				for k, v := range old {
+					data[k] = v
+				}
+				return result{data, 200, x.Expires}, nil
+			}
+		}
 		if a.ID == "history" && s >= 500 && ok && time.Since(x.Expires) < 7*24*time.Hour {
 			if old, yes := x.Data.(map[string]any); yes {
 				return result{map[string]any{"selected": old["selected"], "stale": true, "cached_until": x.Expires}, 200, x.Expires}, nil
@@ -282,6 +291,11 @@ func source(a API, q string) (any, int) {
 					return analysisResult(a.ID, q)
 				}
 			}
+			for _, tool := range workbenchTools {
+				if a.ID == tool.ID {
+					return workbenchResult(tool, q)
+				}
+			}
 			for _, tool := range seriesTools {
 				if tool.ID == a.ID {
 					return seriesResult(tool, q)
@@ -303,6 +317,18 @@ func source(a API, q string) (any, int) {
 			return v, s
 		}
 		return historyBackup(q)
+	}
+	if a.ID == "whois" || a.ID == "gomod" && alternate != "" {
+		c := client
+		c.Timeout = 5 * time.Second
+		data, status := fetchJSON(c, endpoint, "", "", "", a.ID, fields)
+		if status != 502 {
+			return data, status
+		}
+		if alternate == "" {
+			alternate = endpoint
+		}
+		return fetchJSON(c, alternate, "", "", "", a.ID, fields)
 	}
 	return fetchJSON(client, endpoint, alternate, "", "", a.ID, fields)
 }

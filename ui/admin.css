@@ -94,3 +94,4 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 #worktabs button{background:none;min-height:40px;color:var(--muted);padding:0 12px}
 #route-list fieldset{margin:0;border-radius:14px;border:1px solid var(--border);padding:14px;display:grid;gap:8px}
 #route-list legend{color:var(--accent);font-weight:700}#route-list details[hidden]{display:none}
+.probe-list label[hidden]{display:none}

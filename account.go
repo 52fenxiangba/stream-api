@@ -330,6 +330,14 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo("/login")
 		return
 	}
+	if u.Admin && op == "resolve-refund" {
+		if err := db.Update(func(t *bolt.Tx) error { return resolveRefund(t, r) }); err != nil {
+			bad(err.Error())
+			return
+		}
+		goTo("/admin/exceptions")
+		return
+	}
 	if u.Admin && (op == "refund" || op == "check") {
 		if e := reconcile(r); e != nil {
 			bad(e.Error())

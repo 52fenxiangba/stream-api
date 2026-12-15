@@ -164,3 +164,28 @@ try{
  select('#worktabs').append(tab)
  }
 }catch{}
+
+const probeFilter=select('#probe-filter')
+if(probeFilter){
+ const rows=[...document.querySelectorAll('.probe-list label')]
+ function refreshProbes(){
+  const query=probeFilter.value.trim().toLowerCase()
+  for(const row of rows)row.hidden=!row.textContent.toLowerCase().includes(query)
+  const count=rows.filter(row=>row.querySelector('input').checked).length
+  const matches=rows.filter(row=>!row.hidden)
+  const extra=matches.filter(row=>!row.querySelector('input').checked).length
+  const tooMany=count+extra>100
+  select('#probe-add').disabled=tooMany||!extra
+  select('#probe-remove').disabled=matches.length===extra
+  select('#probe-count').textContent='匹配 '+matches.length+' 项 · 已选 '+count+' / 100'+(tooMany?' · 请缩小范围':'')
+ }
+ for(const id of ['probe-add','probe-remove']){
+  select('#'+id).onclick=()=>{
+   for(const row of rows)if(!row.hidden)row.querySelector('input').checked=id==='probe-add'
+   refreshProbes()
+  }
+ }
+ probeFilter.oninput=refreshProbes
+ select('.probe-list').onchange=refreshProbes
+ refreshProbes()
+}

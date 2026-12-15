@@ -13,7 +13,7 @@ import (
 )
 
 func TestAllSamples(t *testing.T) {
-	if len(catalog) != 400 {
+	if len(catalog) != 500 {
 		t.Fatal(len(catalog))
 	}
 	img, _ := picture("qr", "溪流", nil)

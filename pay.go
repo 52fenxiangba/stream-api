@@ -28,6 +28,8 @@ import (
 )
 
 type Order struct {
+	FrozenAt                                 int64
+	Review                                   string
 	Bonus, FirstOffer                        int
 	CheckoutFailed                           bool
 	Refund                                   string
@@ -36,7 +38,12 @@ type Order struct {
 	Paid                                     bool
 }
 
-func money(n int) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }
+func money(n int) string {
+	if n < 0 {
+		return "-" + money(-n)
+	}
+	return fmt.Sprintf("%d.%02d", n/100, n%100)
+}
 
 var required = map[string][]string{"epay": {"EPAY_URL", "EPAY_PID", "EPAY_KEY"}, "alipay": {"ALI_APP", "ALI_SELLER", "ALI_PRIVATE", "ALI_PUBLIC"}, "wx": {"WX_APP", "WX_MCH", "WX_SERIAL", "WX_PRIVATE", "WX_PUBLIC", "WX_PUBLIC_ID", "WX_KEY"}}
 
