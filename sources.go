@@ -38,6 +38,11 @@ func cached(a API, q string, load func() (any, int)) (any, int) {
 		if ok && time.Now().Before(x.Expires) {
 			return x, nil
 		}
+		if a.Endpoint == "" {
+			if x, hit := redisRead(key); hit {
+				return x, nil
+			}
+		}
 		d, s := load()
 		x = result{d, s, time.Now().Add(time.Duration(a.TTL) * time.Second)}
 		if s == 200 {
@@ -51,6 +56,9 @@ func cached(a API, q string, load func() (any, int)) (any, int) {
 				}
 				cache[key] = x
 				cacheLock.Unlock()
+				if a.Endpoint == "" {
+					redisWrite(key, x)
+				}
 			}
 		}
 		return x, nil

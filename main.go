@@ -18,7 +18,7 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "money": money, "offer": offer, "height": barHeight}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Community
 	Dashboard
 	Sponsors                      []string
 	Prev, Next, Income, Joins     int
@@ -80,7 +81,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 			p.Desc = p.Site.Desc
 		}
 		for _, a := range p.Items {
-			if !slices.Contains(p.Groups, a.Group) {
+			if !a.NoIndex && !slices.Contains(p.Groups, a.Group) {
 				p.Groups = append(p.Groups, a.Group)
 			}
 		}
@@ -91,10 +92,19 @@ func page(w http.ResponseWriter, r *http.Request) {
 		sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
 		p.Hot = p.Hot[:min(4, len(p.Hot))]
 		populate(t, r, &p)
+		communityPage(t, r, &p)
 		return nil
 	})
 
-	if p.Path == "/member" && p.Me.Name == "" {
+	if r.PathValue("lesson") != "" && p.Lesson.ID == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if p.Category != "" && len(p.Items) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if (p.Path == "/member" || p.Path == "/developer") && p.Me.Name == "" {
 		http.Redirect(w, r, "/login", 303)
 		return
 	}
@@ -120,6 +130,7 @@ func main() {
 		log.Fatal(e)
 	}
 	defer db.Close()
+	db.MaxBatchDelay = time.Millisecond
 	if e = db.Update(func(t *bolt.Tx) error { _, e := t.CreateBucketIfNotExists([]byte("site")); return e }); e != nil {
 		log.Fatal(e)
 	}
@@ -136,6 +147,10 @@ func main() {
 	if env("AUTO_RECONCILE") == "1" {
 		go pollPending()
 	}
+	connectCache()
+	if hookURL() != "" {
+		go sendAlerts()
+	}
 	log.Print(base)
 	log.Fatal((&http.Server{Addr: addr, Handler: routes(), ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}).ListenAndServe())
 }
@@ -143,9 +158,10 @@ func main() {
 func routes() http.Handler {
 	m := http.NewServeMux()
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
-	for _, path := range []string{"/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
+	for _, path := range []string{"/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
+	m.HandleFunc("GET /admin/health.json", healthJSON)
 	m.HandleFunc("GET /admin", adminPage)
 	m.HandleFunc("GET /admin/{section}", adminPage)
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
@@ -158,6 +174,8 @@ func routes() http.Handler {
 	m.HandleFunc("GET /sitemap.xml", sitemap)
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /docs/{id}", page)
+	m.HandleFunc("GET /category/{group}", page)
+	m.HandleFunc("GET /guide/{lesson}", page)
 	m.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) { jsonReply(w, 404, "接口不存在") })
 	m.HandleFunc("GET /v1/{id}", call)
 	m.HandleFunc("POST /v1/{id}", call)
@@ -167,6 +185,9 @@ func routes() http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		limit := int64(65536)
+		if r.URL.Path == "/action" {
+			limit = 512 << 10
+		}
 		if len(r.URL.Path) >= 4 && r.URL.Path[:4] == "/v1/" {
 			limit = 5 << 20
 		}

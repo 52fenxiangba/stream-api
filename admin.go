@@ -16,6 +16,11 @@ var adminMenu = []menuItem{
 	{"overview", "运营概览", "工作台", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},
 	{"apis", "接口管理", "接口服务", "M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"},
 	{"new", "新增接口", "", "M12 4v16M4 12h16"},
+	{"submissions", "投稿审核", "", "M4 3h16v18H4z M8 12l3 3 5-6"},
+	{"feedback", "评价与反馈", "", "M3 4h18v13H9l-6 4z M7 9h10M7 13h6"},
+	{"health", "服务监控", "", "M2 12h6l3-8 4 16 3-8h4"},
+	{"transfer", "批量导入导出", "", "M3 7h18l-5-5M21 17H3l5 5"},
+	{"appearance", "首页模板", "", "M3 3h18v18H3z M3 10h18M10 10v11"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
 	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
 	{"cards", "卡密生成", "", "M2 5h20v14H2z M2 10h20M6 15h4"},
@@ -28,6 +33,7 @@ var adminMenu = []menuItem{
 }
 
 type Dashboard struct {
+	CommunityAdmin
 	Tab                                   string
 	Menu                                  []menuItem
 	Pending, Online, Offline, MemberCount int
@@ -54,6 +60,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		p.Site = settings(t)
+		adminCommunity(t, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -130,6 +137,14 @@ func barHeight(calls, peak int) template.CSS {
 }
 func adminReturn(op string) string {
 	switch op {
+	case "review":
+		return "/admin/submissions"
+	case "moderate":
+		return "/admin/feedback"
+	case "theme":
+		return "/admin/appearance"
+	case "import":
+		return "/admin/apis"
 	case "api", "new":
 		return "/admin/apis"
 	case "adjust", "toggle":

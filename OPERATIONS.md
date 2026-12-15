@@ -73,3 +73,12 @@ ENABLE_REFUNDS=1 后管理员才可输入订单号及验证码发起全额退款
 | [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | doi | 10.1038/nature12373 |
 
 外部查询会将参数传递给对应服务，默认缓存 1800 秒。请勿输入内部模块路径、未发布项目名或私密内容。未使用站长令牌，样例可公开调用，商用前须核对各服务的许可、配额以及隐私要求。Go 模块仅支持小写路径，DOI 支持常用格式。界面设计参考 [aa1.cn](https://api.aa1.cn/) 的随机接口、专题和最新列表，以及 [Public APIs](https://github.com/public-apis/public-apis) 和 [中文目录](https://github.com/llf007/public-apis-cn) 的分类思路。未复制站点资源或转发第三方聚合平台接口。
+
+## v1.2.0 升级与运营
+
+1. 停止旧进程，备份旧程序、配置和 stream.db。在副本验证后替换程序，保留工作目录。Linux amd64 解压后执行 chmod +x stream-api。回滚要恢复配套的数据库快照，先核对快照之后的新增订单及回调。
+2. 会员登录 /developer 投稿，管理员在 /admin/submissions 核对数据授权、返回字段、参数和示例。先将可信 HTTPS 完整地址加入 ALLOWED_ENDPOINTS 并重启，审核通过才发布。不要在地址中加入密钥。发布前确认开发者愿意公开署名。
+3. 在 /admin/transfer 导出自定义接口，按相同 JSON 数组结构一次追加 1 至 50 条。重复或不合法的项目导致整批拒绝。导出文件需妥善保管，不能用于恢复订单或账号。
+4. /admin/feedback 审核 1 至 5 星评价。报错单独处理，不对外展示。/admin/appearance 切换首页，/ranking 查看排行。会员签到增加 50 次日额度，邀请当日前五位注册用户每位增加 100 次。北京时间零点清零，分钟限额不变，不涉及资金。公开推广前请在网关限制批量注册。
+5. /admin/health 每 15 秒刷新，依据已有请求被动统计。连续三次 5xx 触发站内故障告警，200 恢复，4xx 忽略。没有请求就没有新样本。可选 ALERT_WEBHOOK 指定可信 HTTPS 接收地址，在状态变化时 POST JSON。内存队列最多 64 项，满队列、进程退出或发送失败可能丢通知，请以站内记录为准。
+6. 可选 REDIS_URL 指定独立缓存实例，例如 redis://127.0.0.1:6379/0。仅用于支持缓存的内置查询，使用受限网络和独立凭据。连接故障时回退本地并暂停访问 Redis 15 秒。账户、订单与额度仍由单进程 bbolt 管理，不能共用库文件启动多个实例。

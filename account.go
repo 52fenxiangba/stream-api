@@ -166,12 +166,22 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	if p.Path == "/member" || p.Path == "/sponsor" {
 		orderPage(t, r, p)
 	}
-	if p.Path != "/" && p.Path != "/guide" && p.Path != "/plans" && p.Item.ID == "" {
+	if p.Path == "/register" || p.Path == "/login" || p.Path == "/admin/login" || p.Path == "/developer" || p.Path == "/member" || p.Path == "/sponsor" {
 		challenge(p)
 		p.Channels = channels()
 	}
 }
 func action(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if e := r.ParseMultipartForm(512 << 10); e != nil {
+			http.Error(w, "表单过大或无效", 400)
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+	} else if e := r.ParseForm(); e != nil {
+		http.Error(w, "表单过大或无效", 400)
+		return
+	}
 	f := r.PostFormValue
 	op := f("op")
 	bad := func(s string) {
@@ -210,9 +220,12 @@ func action(w http.ResponseWriter, r *http.Request) {
 				if e := put(t, "joins:"+today(), read[int](t, "joins:"+today())+1); e != nil {
 					return e
 				}
+				if e := awardInvite(t, u, f("ref")); e != nil {
+					return e
+				}
 				return saveUser(t, u)
 			}) != nil {
-				bad("无法注册，请换个用户名")
+				bad("注册失败，请检查用户名和邀请码")
 				return
 			}
 		} else {
@@ -272,6 +285,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if op == "export" && u.Admin {
+		exportListings(w)
+		return
+	}
 	if op == "pay" {
 		checkout(w, r, u)
 		return
@@ -287,6 +304,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "checkin", "invite", "apply", "respond", "review", "moderate", "import", "theme":
+			return communityAction(t, r, u, op)
 		case "addkey", "delkey":
 			return keys(t, u, op, f("key"))
 		case "vip":
@@ -327,6 +346,14 @@ func action(w http.ResponseWriter, r *http.Request) {
 	})
 	if e != nil {
 		bad(e.Error())
+		return
+	}
+	if op == "apply" {
+		goTo("/developer")
+		return
+	}
+	if op == "respond" {
+		goTo("/docs/" + f("id") + "?submitted=1#community")
 		return
 	}
 	if len(codes) > 0 {

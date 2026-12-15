@@ -1,4 +1,4 @@
-{{define "guide"}}<h1>开发文档</h1><section>
+{{define "guide"}}<h1>开发文档</h1><div class="quick">{{range .Lessons}}<a href="/guide/{{.ID}}">{{.Title}} →</a>{{end}}</div><section>
 <article><h2>快速开始</h2><p>选择一个接口，先在详情页调试，再复制示例。返回对象中的 code 对应 HTTP 状态，data 是结果或错误原因。</p><pre>curl '{{.Base}}/v1/uuid'</pre><a href="/docs/json">调试 JSON 格式化 →</a></article>
 <article><h2>请求格式</h2><p>文本接口支持 GET 查询参数 q、POST 表单或 JSON。URL 可能被记录，敏感内容请勿放入查询字符串。</p><pre>curl '{{.Base}}/v1/length' -H 'Content-Type: application/json' -d '{"q":"你好"}'</pre></article>
 <article><h2>图片上传</h2><p>使用 multipart/form-data，file 为 JPEG 或 PNG 文件，最大 4 MiB、400 万像素。图片结果采用 data URI。</p><a href="/docs/resize">尝试等比缩放 →</a></article>
@@ -6,3 +6,5 @@
 <article><h2>错误处理</h2><p>400 参数有误，401 密钥无效，403 权限不足，404 资源不存在，413 输入过大，429 请稍后重试，502 上游异常，503 暂不可用。</p></article>
 <article><h2>数据来源</h2><p>外部查询向对应服务发送必要参数，结果可能来自缓存。汇率仅作参考。启用天气服务时数据来自 <a href="https://open-meteo.com/">Open-Meteo</a>，历史事件来自 <a href="https://en.wikipedia.org/">Wikipedia</a>。</p></article>
 </section>{{end}}
+
+{{define "lesson"}}<a href="/guide">← 开发文档</a><h1>{{.Lesson.Title}}</h1><p>{{.Lesson.Intro}}</p><section class="docs"><article><h2>请求示例</h2><pre id="example">curl -G '{{.Base}}/v1/{{.Item.ID}}' {{if .Item.VIP}}-H 'X-API-Key: YOUR_KEY' {{end}}--data-urlencode 'q={{.Lesson.Example}}'</pre><button data-copy="example">复制示例</button><a href="/docs/{{.Item.ID}}">打开在线调试 →</a></article><article><h2>如何读取结果</h2><p>{{.Lesson.Result}}</p><h2>常见问题</h2><p>{{.Lesson.Tip}}</p></article></section>{{end}}

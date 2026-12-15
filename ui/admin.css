@@ -52,3 +52,10 @@ main form button{align-self:end}main form a{justify-self:start}input[type=search
 #adminAPIs details[open]{border-color:var(--accent)}
 .adminbar select{max-width:155px;margin-left:auto}
 @media(max-width:580px){.adminbar{flex-wrap:wrap;gap:8px}.adminbar input{width:100%;max-width:none}.adminbar select{margin:0}.adminbar small{order:1;margin-left:auto}}
+
+.panel>article+article,article+#health{margin-top:18px}
+.healthrow{display:grid;grid-template-columns:1fr 110px 1.5fr;align-items:center;padding:13px 0;border-bottom:1px solid var(--border)}
+.healthrow[data-state="故障"] span{color:#cf473b;font-weight:700}
+.healthrow[data-state="正常"] span{color:var(--accent)}
+#alerts{max-height:200px;overflow:auto}#health{margin-top:18px}
+@media(max-width:580px){.healthrow{grid-template-columns:1fr auto}.healthrow small{grid-column:1/-1}}

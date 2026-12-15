@@ -16,6 +16,11 @@ func TestRenderedPages(t *testing.T) {
 		t.Fatal(e)
 	}
 	sid := issue("session:admin", 600)
+	if os.Getenv("TEST_THEME") == "journal" {
+		if e := db.Update(func(tx *bolt.Tx) error { return put(tx, "theme", "journal") }); e != nil {
+			t.Fatal(e)
+		}
+	}
 	m := routes()
 	for _, path := range []string{"/", "/member", "/admin", "/plans", "/docs/qr", "/login", "/sponsor", "/docs/resize"} {
 		r := httptest.NewRequest("GET", path, nil)

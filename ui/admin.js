@@ -33,3 +33,30 @@ for(const [input,items] of [['#filterUsers','#users details'],['#filterAPI','#ad
  el.oninput()
 }
 for(const d of document.querySelectorAll('#adminAPIs details'))d.name='edit'
+
+select('#jsonFile')?.addEventListener('change',async e=>{
+ const f=e.target.files[0]
+ if(!f)return
+ if(f.size>500000){alert('请拆分为更小的 JSON 文件');return}
+ select('#jsonInput').value=await f.text()
+})
+if(select('#health')){
+ const log=select('#alerts'),table=select('#health'),status=select('#syncStatus')
+ function cell(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+ async function refresh(){
+ try{
+ const res=await fetch('/admin/health.json')
+ if(res.status===403){location.replace('/admin/login');return}
+ const {data}=await res.json()
+ table.replaceChildren(...data.health.map(v=>{
+ const row=cell('div','');row.className='healthrow';row.dataset.state=v.State
+ row.append(cell('strong',v.Name),cell('span',v.State),cell('small',v.Status?v.Status+' · '+v.Millis+' ms · '+v.At:''))
+ return row
+ }))
+ log.replaceChildren(...(data.alerts||['暂无告警']).map(s=>cell('p',s)))
+ status.textContent='最近同步 '+new Date().toLocaleTimeString()
+ }catch{status.textContent='同步失败，稍后重试'}
+ setTimeout(refresh,15000)
+ }
+ setTimeout(refresh,15000)
+}

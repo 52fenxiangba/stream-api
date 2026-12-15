@@ -62,3 +62,9 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
 const dialog=document.querySelector('dialog')
 if(dialog&&sessionStorage.getItem('notice')!==dialog.textContent){dialog.showModal();sessionStorage.setItem('notice',dialog.textContent)}
 
+
+const topics=document.querySelector('#categories')
+if(topics){
+ document.addEventListener('click',e=>{if(!topics.contains(e.target))topics.open=false})
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&topics.open){topics.open=false;topics.querySelector('summary').focus()}})
+}

@@ -29,9 +29,10 @@ func definitions(t *bolt.Tx) []API {
 	for i, a := range items {
 		index[a.ID] = i
 	}
+	migrated := read[bool](t, "catalog-v4")
 	for _, a := range read[[]API](t, "catalog") {
 		if i, ok := index[a.ID]; ok {
-			if !read[bool](t, "catalog-v4") {
+			if !migrated {
 				a.TTL = items[i].TTL
 			}
 			items[i] = a
@@ -119,9 +120,9 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	if u.Admin {
 		return nil
 	}
-	name := "ip:" + remoteIP(r)
-	if u.Name != "" {
-		name = u.Name
+	name := u.Name
+	if name == "" {
+		name = "ip:" + remoteIP(r)
 	}
 	day, minute := 500, 30
 	if u.VIP() {
@@ -144,6 +145,9 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	if v.Minute != now {
 		v.Minute = now
 		v.Count = 0
+	}
+	if u.Name != "" {
+		day += rewards(t, u.Name).Bonus
 	}
 	if v.Count >= minute || v.Daily >= day {
 		return errQuota
@@ -172,7 +176,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if a.ID == "" || a.Off {
+		if a.ID == "" || a.Off || missing(a) {
 			return nil
 		}
 		if e := cleanExpired(t); e != nil {
@@ -196,6 +200,10 @@ func call(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 404, "接口不存在或已停用")
 		return
 	}
+	if missing(a) {
+		jsonReply(w, 503, "本站尚未配置该数据源")
+		return
+	}
 	var data any
 	var status int
 	if r.Header.Get("X-API-Key") != "" && user.Name == "" {
@@ -206,7 +214,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 		data, status = input(a, r)
 	}
 	elapsed := time.Since(start).Microseconds()
-	if e := db.Update(func(t *bolt.Tx) error {
+	if e := db.Batch(func(t *bolt.Tx) error {
 		for _, key := range []string{"metrics:" + id, "daily:" + today()} {
 			m := read[Metrics](t, key)
 			m.Calls++
@@ -227,6 +235,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 			if e := usageEvent(t, user, fmt.Sprintf("%s · %d · %d ms", id, status, elapsed/1000)); e != nil {
 				return e
 			}
+		}
+		if e := observe(t, id, status, elapsed); e != nil {
+			return e
 		}
 		if status >= 500 {
 			return event(t, "audit", fmt.Sprintf("%s · %d", id, status))
