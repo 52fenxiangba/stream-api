@@ -1,0 +1,298 @@
+package main
+
+import (
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type User struct {
+	Name, Salt, Hash, Key string
+	Admin, Disabled       bool
+	Balance, Calls        int
+	Until                 int64
+}
+
+func (u User) VIP() bool { return u.Admin || u.Until > time.Now().Unix() }
+func (u User) Expiry() string {
+	if u.Admin {
+		return "管理员"
+	}
+	if !u.VIP() {
+		return "普通会员"
+	}
+	return "高级会员至 " + time.Unix(u.Until, 0).In(zone).Format("2006-01-02 15:04")
+}
+
+type Link struct{ Name, URL string }
+type ticket struct {
+	value   string
+	expires int64
+}
+
+var tickets = map[string]ticket{}
+var lock sync.Mutex
+
+func issue(v string, seconds int64) string {
+	lock.Lock()
+	defer lock.Unlock()
+	now := time.Now().Unix()
+	if len(tickets) > 20000 {
+		for k, t := range tickets {
+			if t.expires <= now {
+				delete(tickets, k)
+			}
+		}
+		if len(tickets) > 20000 {
+			return ""
+		}
+	}
+	k := rand.Text()
+	tickets[k] = ticket{v, now + seconds}
+	return k
+}
+func lookup(k string, consume bool) string {
+	lock.Lock()
+	defer lock.Unlock()
+	v := tickets[k]
+	if consume {
+		delete(tickets, k)
+	}
+	if v.expires > time.Now().Unix() {
+		return v.value
+	}
+	return ""
+}
+func cookie(r *http.Request) string {
+	c, _ := r.Cookie("stream")
+	if c == nil {
+		return ""
+	}
+	return c.Value
+}
+func current(t *bolt.Tx, r *http.Request) User {
+	name := strings.TrimPrefix(lookup(cookie(r), false), "session:")
+	if k := r.Header.Get("X-API-Key"); k != "" {
+		name = read[string](t, "key:"+k)
+	}
+	u := read[User](t, "user:"+name)
+	if u.Disabled {
+		return User{}
+	}
+	return u
+}
+func challenge(p *Page) {
+	b := make([]byte, 2)
+	rand.Read(b)
+	x, y := int(b[0])+10, int(b[1]%20)+1
+	p.Question = fmt.Sprintf("%d + %d", x, y)
+	p.Token = issue("captcha:"+strconv.Itoa(x+y), 300)
+}
+func hash(pass, salt string) string {
+	h, e := pbkdf2.Key(sha256.New, pass, []byte(salt), 600000, 32)
+	if e != nil {
+		panic(e)
+	}
+	return fmt.Sprintf("%x", h)
+}
+func newUser(name, pass string, admin bool) User {
+	salt := rand.Text()
+	return User{Name: name, Salt: salt, Hash: hash(pass, salt), Key: rand.Text(), Admin: admin}
+}
+func saveUser(t *bolt.Tx, u User) error {
+	if e := put(t, "key:"+u.Key, u.Name); e != nil {
+		return e
+	}
+	return put(t, "user:"+u.Name, u)
+}
+func initAdmin(t *bolt.Tx) error {
+	if read[User](t, "user:admin").Name == "" && len(env("ADMIN_PASSWORD")) >= 12 {
+		return saveUser(t, newUser("admin", env("ADMIN_PASSWORD"), true))
+	}
+	return nil
+}
+func scan[T any](t *bolt.Tx, prefix string) []T {
+	c := t.Bucket([]byte("site")).Cursor()
+	var out []T
+	for k, _ := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, _ = c.Next() {
+		out = append(out, read[T](t, string(k)))
+	}
+	return out
+}
+func populate(t *bolt.Tx, r *http.Request, p *Page) {
+	p.Me = current(t, r)
+	p.Links = scan[Link](t, "link:")
+	switch p.Path {
+	case "/login":
+		p.Title = "登录"
+	case "/register":
+		p.Title = "注册会员"
+	case "/admin/login":
+		p.Title = "后台登录"
+	case "/admin":
+		p.Title = "运营后台"
+		if p.Me.Admin {
+			p.Users = scan[User](t, "user:")
+		}
+	case "/member":
+		p.Title = "会员中心"
+	case "/sponsor":
+		p.Title = "赞助溪流"
+	}
+	if p.Path == "/member" || p.Path == "/admin" || p.Path == "/sponsor" {
+		for _, o := range scan[Order](t, "order:") {
+			if p.Path == "/admin" && p.Me.Admin || o.Owner == p.Me.Name && p.Me.Name != "" {
+				p.Orders = append(p.Orders, o)
+			}
+			if o.Paid && o.Kind == "赞助" {
+				p.Support += o.Amount
+			}
+		}
+	}
+	if p.Path != "/" && p.Item.ID == "" {
+		challenge(p)
+		p.Channels = channels()
+	}
+}
+func action(w http.ResponseWriter, r *http.Request) {
+	f := r.PostFormValue
+	op := f("op")
+	bad := func(s string) { http.Error(w, s, 400) }
+	goTo := func(s string) { http.Redirect(w, r, s, 303) }
+	if op == "logout" {
+		lookup(cookie(r), true)
+		goTo("/")
+		return
+	}
+	if lookup(f("token"), true) != "captcha:"+strings.TrimSpace(f("answer")) {
+		bad("验证码错误或过期，请刷新页面重新填写")
+		return
+	}
+	var u User
+	db.View(func(t *bolt.Tx) error { u = current(t, r); return nil })
+	if op == "login" || op == "register" || op == "admin-login" {
+		name, pass := strings.ToLower(f("name")), f("pass")
+		if !regexp.MustCompile("^[a-z0-9_]{3,32}$").MatchString(name) || len(pass) < 10 || len(pass) > 128 {
+			bad("用户名需 3–32 位英文、数字或下划线，密码需 10–128 字节")
+			return
+		}
+		if op == "register" {
+			if name == "admin" {
+				bad("用户名不可用")
+				return
+			}
+			u = newUser(name, pass, false)
+			if db.Update(func(t *bolt.Tx) error {
+				if read[User](t, "user:"+name).Name != "" {
+					return fmt.Errorf("duplicate")
+				}
+				return saveUser(t, u)
+			}) != nil {
+				bad("无法注册，请换个用户名")
+				return
+			}
+		} else {
+			db.View(func(t *bolt.Tx) error { u = read[User](t, "user:"+name); return nil })
+			if subtle.ConstantTimeCompare([]byte(hash(pass, u.Salt)), []byte(u.Hash)) != 1 || u.Disabled || u.Admin != (op == "admin-login") {
+				bad("账号、密码或登录入口错误")
+				return
+			}
+		}
+		sid := issue("session:"+name, 43200)
+		if sid == "" {
+			bad("服务繁忙")
+			return
+		}
+		lookup(cookie(r), true)
+		http.SetCookie(w, &http.Cookie{Name: "stream", Value: sid, Path: "/", Secure: strings.HasPrefix(base, "https://"), HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 43200})
+		if u.Admin {
+			goTo("/admin")
+		} else {
+			goTo("/member")
+		}
+		return
+	}
+	if u.Name == "" {
+		goTo("/login")
+		return
+	}
+	if op == "pay" {
+		checkout(w, r, u)
+		return
+	}
+	e := db.Update(func(t *bolt.Tx) error {
+		u = current(t, r)
+		invalid := fmt.Errorf("无权限或参数错误")
+		if u.Name == "" {
+			return invalid
+		}
+		switch op {
+		case "vip":
+			if u.Balance < 990 {
+				return fmt.Errorf("余额不足，开通 30 天需 9.90 元")
+			}
+			u.Balance -= 990
+			u.Until = max(u.Until, time.Now().Unix()) + 2592000
+			return saveUser(t, u)
+		case "rotate":
+			if e := t.Bucket([]byte("site")).Delete([]byte("key:" + u.Key)); e != nil {
+				return e
+			}
+			u.Key = rand.Text()
+			return saveUser(t, u)
+		}
+		if !u.Admin {
+			return invalid
+		}
+		id := f("id")
+		switch op {
+		case "toggle":
+			v := read[User](t, "user:"+id)
+			if v.Name == "" || v.Admin {
+				return invalid
+			}
+			v.Disabled = !v.Disabled
+			return saveUser(t, v)
+		case "api":
+			items := list(t)
+			for i, a := range items {
+				if a.ID == id && len(f("title")) > 0 && len(f("title")) <= 60 && len(f("desc")) > 0 && len(f("desc")) <= 480 {
+					a.Name = f("title")
+					a.Desc = f("desc")
+					a.Off = f("off") != ""
+					a.VIP = f("vip") != ""
+					items[i] = a
+					return put(t, "catalog", items)
+				}
+			}
+		case "link":
+			v, e := url.Parse(f("url"))
+			if e != nil || v.Scheme != "https" || v.Host == "" || len(id) == 0 || len(id) > 80 {
+				return invalid
+			}
+			return put(t, "link:"+id, Link{id, v.String()})
+		case "unlink":
+			return t.Bucket([]byte("site")).Delete([]byte("link:" + id))
+		}
+		return invalid
+	})
+	if e != nil {
+		bad(e.Error())
+		return
+	}
+	if u.Admin && op != "rotate" && op != "vip" {
+		goTo("/admin")
+	} else {
+		goTo("/member")
+	}
+}

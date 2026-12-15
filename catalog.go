@@ -148,7 +148,9 @@ func list(t *bolt.Tx) []API {
 func call(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var a API
+	var user User
 	db.View(func(t *bolt.Tx) error {
+		user = current(t, r)
 		for _, v := range list(t) {
 			if v.ID == id {
 				a = v
@@ -160,8 +162,21 @@ func call(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, status := run(id, r.FormValue("q"))
+	var data any
+	var status int
+	if a.VIP && !user.VIP() {
+		data, status = "需要高级会员，请登录或提供 X-API-Key", 403
+	} else {
+		data, status = run(id, r.FormValue("q"))
+	}
 	if e := db.Update(func(t *bolt.Tx) error {
+		if user.Name != "" {
+			u := read[User](t, "user:"+user.Name)
+			u.Calls++
+			if e := saveUser(t, u); e != nil {
+				return e
+			}
+		}
 		items := list(t)
 		for i := range items {
 			if items[i].ID == id {
