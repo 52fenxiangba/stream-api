@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -26,7 +27,7 @@ import (
 
 type Options struct {
 	Endpoint, Param, FieldPath, Keywords, SEO string
-	TTL, Rank, Avg, Last                      int
+	Seq, TTL, Rank, Avg, Last                 int
 	Featured, NoIndex, Upload, Missing        bool
 }
 
@@ -44,12 +45,12 @@ var extra = []API{
 	{ID: "radix", Group: "开发工具", Icon: "01", Name: "整数进制转换", Desc: "同时转换二、八、十六进制。", Sample: "255", Field: "十进制整数 → 多进制结果"},
 	{ID: "geo", Group: "站长工具", Name: "IP 属地", Icon: "GE", Sample: "8.8.8.8", Desc: "国家、城市和运营商。", Field: "公网 IP → 国家、城市和运营商"},
 	{ID: "ip", Group: "站长工具", Name: "访客 IP", Icon: "IP", Sample: "", Desc: "当前请求的 IP 地址。", Field: "无需参数 → 当前请求的 IP 地址"},
-	{ID: "whois", Group: "站长工具", Name: "域名注册信息", Icon: "WH", Sample: "example.com", Desc: "注册时间、到期时间等 RDAP 公开信息。", Field: "域名 → 注册时间、到期时间等 RDAP 公开信息"},
+	{ID: "whois", Group: "站长工具", Name: "域名注册信息", Icon: "WH", Sample: "example.com", Desc: "注册时间、到期时间等 RDAP 公开信息。", Field: ".com 或 .net 域名 → 注册时间、到期时间等 RDAP 公开信息"},
 	{ID: "icp", Group: "站长工具", Name: "ICP备案", Icon: "IC", Sample: "example.cn", Desc: "备案主体和备案编号。", Field: "域名 → 备案主体和备案编号"},
 	{ID: "dns", Group: "站长工具", Name: "DNS 解析", Icon: "DN", Sample: "example.com", Desc: "A、AAAA 和 CNAME 记录。", Field: "已授权域名 → A、AAAA 和 CNAME 记录"},
 	{ID: "ssl", Group: "站长工具", Name: "SSL 证书", Icon: "SS", Sample: "example.com", Desc: "签发机构和有效期。", Field: "已授权域名 → 签发机构和有效期"},
 	{ID: "title", Group: "站长工具", Name: "网站标题", Icon: "TI", Sample: "example.com", Desc: "首页标题与描述。", Field: "已授权域名 → 首页标题与描述"},
-	{ID: "favicon", Group: "站长工具", Name: "网站图标", Icon: "FA", Sample: "example.com", Desc: "首页图标链接。", Field: "已授权域名 → 首页图标链接"},
+	{ID: "favicon", Group: "站长工具", Name: "网站图标", Icon: "FA", Sample: "go.dev", Desc: "首页图标链接。", Field: "已授权域名 → 首页图标链接"},
 	{ID: "weather", Group: "生活数据", Name: "实时天气", Icon: "WE", Sample: "31.23,121.47", Desc: "温度、风速与湿度。", Field: "纬度,经度 → 温度、风速与湿度"},
 	{ID: "forecast", Group: "生活数据", Name: "七日天气", Icon: "FO", Sample: "31.23,121.47", Desc: "每日最高温、最低温和降雨概率。", Field: "纬度,经度 → 每日最高温、最低温和降雨概率"},
 	{ID: "air", Group: "生活数据", Name: "空气质量", Icon: "AI", Sample: "31.23,121.47", Desc: "PM2.5、PM10 和美国 AQI。", Field: "纬度,经度 → PM2.5、PM10 和美国 AQI"},
@@ -73,7 +74,7 @@ var extra = []API{
 	{ID: "password", Group: "开发工具", Name: "随机密码", Icon: "PA", Sample: "20", Desc: "安全随机字符，请勿在公共设备使用。", Field: "长度 16–128 → 安全随机字符，请勿在公共设备使用"},
 	{ID: "cron", Group: "开发工具", Name: "Cron 预览", Icon: "CR", Sample: "0 9 * * 1-5", Desc: "北京时间下次五个执行时刻。", Field: "五段式表达式 → 北京时间下次五个执行时刻"},
 	{ID: "unix", Group: "开发工具", Name: "日期转时间戳", Icon: "UN", Sample: "2026-01-01 00:00:00", Desc: "Unix 秒数。", Field: "北京时间 YYYY-MM-DD HH:mm:ss → Unix 秒数"},
-	{ID: "release", Group: "数据内容", Name: "GitHub 最新发布", Icon: "RE", Sample: "golang/tools", Desc: "最近正式发布的版本、链接和日期。", Field: "作者/仓库名 → 最近正式发布的版本、链接和日期"},
+	{ID: "release", Group: "数据内容", Name: "GitHub 最新发布", Icon: "RE", Sample: "cli/cli", Desc: "最近正式发布的版本、链接和日期。", Field: "作者/仓库名 → 最近正式发布的版本、链接和日期"},
 	{ID: "quote", Group: "数据内容", Name: "每日一句", Icon: "QU", Sample: "", Desc: "每日轮换的短句。", Field: "无需参数 → 每日轮换的短句"},
 	{ID: "history", Group: "数据内容", Name: "历史上的今天", Icon: "HI", Sample: "12-15", Desc: "历史事件列表。", Field: "月-日 → 历史事件列表"},
 	{ID: "poem", Group: "数据内容", Name: "随机诗词", Icon: "PO", Sample: "", Desc: "古诗名句及作者。", Field: "无需参数 → 古诗名句及作者"},
@@ -234,7 +235,9 @@ func tools(id, q string) (any, int) {
 		}
 	case "password":
 		if n, e := strconv.Atoi(q); e == nil && n >= 16 && n <= 128 {
-			return (rand.Text() + rand.Text() + rand.Text() + rand.Text() + rand.Text())[:n], 200
+			b := make([]byte, n)
+			rand.Read(b)
+			return base64.RawURLEncoding.EncodeToString(b)[:n], 200
 		}
 	case "cron":
 		if len(strings.Fields(q)) == 5 && len(q) <= 128 {

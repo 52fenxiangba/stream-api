@@ -19,6 +19,7 @@ func robots(w http.ResponseWriter, r *http.Request) {
 func sitemap(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
 	fmt.Fprintf(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>%s/</loc></url>`, base)
+	fmt.Fprintf(w, "<url><loc>%s/guide</loc></url>", base)
 	db.View(func(t *bolt.Tx) error {
 		for _, a := range list(t) {
 			if !a.Off && !a.Missing && !a.NoIndex {

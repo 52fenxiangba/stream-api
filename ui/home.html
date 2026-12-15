@@ -3,8 +3,8 @@
 <label class="search"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="search" aria-label="搜索接口" placeholder="搜索接口名称、用途或路径"></label></div>
 <div class="quick"><strong>热门接口</strong>{{range .Hot}}<a href="/docs/{{.ID}}">{{.Name}}</a>{{end}}</div>
 <div class="filters"><button aria-pressed="true">全部</button>{{range .Groups}}<button>{{.}}</button>{{end}}<button>会员专享</button><button>已收藏</button><select aria-label="接口排序" id="sort"><option>推荐排序</option><option>热门优先</option><option>最新优先</option></select></div>
-<section id="library">{{range .Items}}<div class="tile" data-calls="{{.Calls}}"><a class="card {{.ID}}" data-group="{{.Group}}" data-vip="{{.VIP}}" href="/docs/{{.ID}}">
+<section id="library">{{range .Items}}<div class="tile" data-seq="{{.Seq}}" data-calls="{{.Calls}}"><a class="card {{.ID}}" data-group="{{.Group}}" data-vip="{{.VIP}}" href="/docs/{{.ID}}">
 <div class="row"><b>{{.Icon}}</b><small>{{.Group}}</small><span>{{if .VIP}}会员专享{{else}}免费{{end}}</span></div>
 <h2>{{.Name}}</h2><p>{{.Desc}}</p>{{if or (eq .ID "json") (eq .ID "time") (eq .ID "base64")}}<pre>{{.Sample}}</pre>{{end}}
-<small>{{.Calls}} 次调用 · {{if .Last}}{{.Avg}} ms · {{if ge .Last 500}}上次异常{{else}}服务响应{{end}}{{else}}暂无测速{{end}}</small><div class="row"><code>{{if .Upload}}POST{{else}}GET{{end}} <em>/v1/{{.ID}}</em></code></div></a><button class="star" data-id="{{.ID}}" aria-label="收藏{{.Name}}">☆</button></div>{{end}}</section>
+<small>{{.Calls}} 次调用 · {{if .Last}}成功率 {{.Success}} · {{.Avg}} ms · {{if ge .Last 500}}上次异常{{else}}已响应{{end}}{{else}}暂无测速{{end}}</small><div class="row"><code>{{if .Upload}}POST{{else}}GET{{end}} <em>/v1/{{.ID}}</em></code></div></a><button class="star" data-id="{{.ID}}" aria-label="收藏{{.Name}}">☆</button></div>{{end}}</section>
 <p id="empty" hidden>未找到匹配接口，请切换分类或修改关键词。</p>{{end}}

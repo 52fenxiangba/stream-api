@@ -153,6 +153,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
 	p.Links = scan[Link](t, "link:")
 	switch p.Path {
+	case "/guide":
+		p.Title = "开发文档"
+		p.Desc = "了解接口鉴权、请求格式、文件上传、用量限制与错误码。"
 	case "/plans":
 		p.Title = "会员套餐"
 	case "/login":
@@ -177,7 +180,7 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	if p.Path == "/admin" || p.Path == "/member" || p.Path == "/sponsor" {
 		orderPage(t, r, p)
 	}
-	if p.Path != "/" && p.Item.ID == "" {
+	if p.Path != "/" && p.Path != "/guide" && p.Path != "/plans" && p.Item.ID == "" {
 		challenge(p)
 		p.Channels = channels()
 	}

@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+func (a API) Success() string {
+	if a.Calls == 0 {
+		return "暂无样本"
+	}
+	return fmt.Sprintf("%.1f%%", 100*float64(a.Calls-a.Errors)/float64(a.Calls))
+}
+
 type Metrics struct {
 	Calls, Errors, Last int
 	Micros              int64
@@ -24,6 +31,9 @@ func definitions(t *bolt.Tx) []API {
 	}
 	for _, a := range read[[]API](t, "catalog") {
 		if i, ok := index[a.ID]; ok {
+			if !read[bool](t, "catalog-v4") {
+				a.TTL = items[i].TTL
+			}
 			items[i] = a
 		} else {
 			items = append(items, a)
@@ -35,6 +45,7 @@ func list(t *bolt.Tx) []API {
 	items := definitions(t)
 	for i := range items {
 		a := &items[i]
+		a.Seq = i
 		m := read[Metrics](t, "metrics:"+a.ID)
 		a.Calls += m.Calls
 		a.Errors += m.Errors

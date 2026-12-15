@@ -114,7 +114,7 @@ func siteData(id, q string) (any, int) {
 		return map[string]any{"issuer": c.Issuer.String(), "until": c.NotAfter, "from": c.NotBefore}, 200
 	}
 	tok := html.NewTokenizer(io.LimitReader(res.Body, 512<<10))
-	title, desc, icon := "", "", "/favicon.ico"
+	title, desc, icon := "", "", ""
 	for {
 		tt := tok.Next()
 		if tt == html.ErrorToken {
@@ -142,7 +142,7 @@ func siteData(id, q string) (any, int) {
 		}
 	}
 	if id == "favicon" {
-		if u, e := res.Request.URL.Parse(icon); e == nil && u.Scheme == "https" {
+		if u, e := res.Request.URL.Parse(icon); icon != "" && e == nil && u.Scheme == "https" && u.Host != "" {
 			return u.String(), 200
 		}
 		return "未找到 HTTPS 图标", 404

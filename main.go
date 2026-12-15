@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -51,6 +52,11 @@ func page(w http.ResponseWriter, r *http.Request) {
 	p := Page{Date: updated, Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
 	db.View(func(t *bolt.Tx) error {
 		for _, a := range list(t) {
+			if a.ID == "title" || a.ID == "favicon" || a.ID == "dns" || a.ID == "ssl" {
+				if !trusted("SITE_DOMAINS", a.Sample) {
+					a.Sample = strings.TrimSpace(strings.Split(env("SITE_DOMAINS"), ",")[0])
+				}
+			}
 			if (a.Off || a.Missing) && r.URL.Path != "/admin" {
 				continue
 			}
@@ -120,9 +126,18 @@ func main() {
 	if e = db.Update(initAdmin); e != nil {
 		log.Fatal(e)
 	}
+	addr := env("LISTEN")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	log.Print(base)
+	log.Fatal((&http.Server{Addr: addr, Handler: routes(), ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}).ListenAndServe())
+}
+
+func routes() http.Handler {
 	m := http.NewServeMux()
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
-	for _, path := range []string{"/plans", "/login", "/register", "/member", "/admin", "/admin/login", "/sponsor"} {
+	for _, path := range []string{"/guide", "/plans", "/login", "/register", "/member", "/admin", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
@@ -137,12 +152,7 @@ func main() {
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /v1/{id}", call)
 	m.HandleFunc("POST /v1/{id}", call)
-	addr := env("LISTEN")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
-	}
-	log.Print(base)
-	log.Fatal((&http.Server{Addr: addr, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -157,5 +167,5 @@ func main() {
 			return
 		}
 		m.ServeHTTP(w, r)
-	}), ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}).ListenAndServe())
+	})
 }

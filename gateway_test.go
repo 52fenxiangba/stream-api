@@ -24,7 +24,7 @@ func TestAllSamples(t *testing.T) {
 			t.Fatal(a.ID)
 		}
 		seen[a.ID] = true
-		if missing(a) {
+		if missing(a) || ((a.ID == "title" || a.ID == "favicon" || a.ID == "dns" || a.ID == "ssl") && !trusted("SITE_DOMAINS", a.Sample)) {
 			t.Log("unconfigured", a.ID)
 			continue
 		}

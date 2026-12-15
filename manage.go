@@ -159,13 +159,16 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 				return bad
 			}
 		}
-		if a.Endpoint != "" || a.TTL > 0 {
+		if a.Endpoint != "" || a.Cacheable() {
 			a.TTL = num("ttl")
 			if a.TTL < 0 || a.TTL > 86400 {
 				return bad
 			}
 		}
 		items[i] = a
+		if e := put(t, "catalog-v4", true); e != nil {
+			return e
+		}
 		return put(t, "catalog", items)
 	case "adjust":
 		u := read[User](t, "user:"+id)
@@ -216,6 +219,17 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		return nil
 	}
 	return bad
+}
+func (a API) Cacheable() bool {
+	if a.Configurable() {
+		return true
+	}
+	for _, x := range catalog {
+		if x.ID == a.ID {
+			return x.TTL > 0
+		}
+	}
+	return false
 }
 func (a API) Configurable() bool {
 	return a.Endpoint != "" || a.ID == "geo" || a.ID == "oil" || a.ID == "phone" || a.ID == "icp"

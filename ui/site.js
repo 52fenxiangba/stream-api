@@ -17,7 +17,7 @@ if(search){
  document.querySelector('#sort').onchange=e=>{
  const copy=tiles.slice()
  if(e.target.selectedIndex===1)copy.sort((a,b)=>b.dataset.calls-a.dataset.calls)
- if(e.target.selectedIndex===2)copy.reverse()
+ if(e.target.selectedIndex===2)copy.sort((a,b)=>b.dataset.seq-a.dataset.seq)
  lib.append(...copy)
  }
  for(const b of lib.querySelectorAll('.star')){
@@ -45,3 +45,9 @@ const dialog=document.querySelector('dialog')
 if(dialog&&sessionStorage.getItem('notice')!==dialog.textContent){dialog.showModal();sessionStorage.setItem('notice',dialog.textContent)}
 
 document.querySelector("#filterUsers")?.addEventListener("input",e=>{for(const u of document.querySelectorAll("#users details"))u.hidden=!u.querySelector("summary").textContent.includes(e.target.value)})
+
+document.querySelector('#filterAPI')?.addEventListener('input',e=>{
+ for(const a of document.querySelectorAll('#adminAPIs article')){
+ a.hidden=![...a.querySelectorAll('h2,small,p')].some(x=>x.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase()))
+ }
+})
