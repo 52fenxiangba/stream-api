@@ -96,6 +96,9 @@ func closeRefund(t *bolt.Tx, o Order, success bool) error {
 			if u.Name == "" {
 				return fmt.Errorf("原账号不存在")
 			}
+			if e := o.postCommission(t, 1, "解冻恢复返佣"); e != nil {
+				return e
+			}
 			u.Balance += o.Amount
 			if e := saveUser(t, u); e != nil {
 				return e
@@ -109,6 +112,11 @@ func closeRefund(t *bolt.Tx, o Order, success bool) error {
 			}
 		}
 		o.Refund = "退款失败已解冻"
+	}
+	if o.Request != "" {
+		if e := event(t, "mail:"+o.Owner, "退款进度 · "+o.ID+" · "+o.Refund); e != nil {
+			return e
+		}
 	}
 	if e := event(t, "finance", o.Refund+" "+o.ID+" · ¥"+money(o.Amount)); e != nil {
 		return e

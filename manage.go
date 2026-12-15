@@ -261,7 +261,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 	case "cards":
 		c := Card{f("kind"), num("value")}
 		n := num("count")
-		if n < 1 || n > 100 || c.Value < 1 || c.Value > 1000000 || c.Type != "余额" && (c.Type != "VIP" && c.Type != "SVIP" || c.Value > 3650) {
+		if n < 1 || n > 500 || c.Value < 1 || c.Value > 1000000 || c.Type != "余额" && (c.Type != "VIP" && c.Type != "SVIP" || c.Value > 3650) {
 			return bad
 		}
 		for range n {

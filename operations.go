@@ -189,6 +189,9 @@ func maintenanceLoop() {
 		if e := pushPages(); e != nil {
 			log.Print(e)
 		}
+		if e := db.Update(func(t *bolt.Tx) error { return expiryNotices(t, time.Now()) }); e != nil {
+			log.Print(e)
+		}
 		if e := probeOnce(); e != nil {
 			log.Print(e)
 		}

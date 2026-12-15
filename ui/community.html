@@ -18,7 +18,7 @@
 <article><h2>推广与签到</h2>{{template "calendar" .}}<p>今日额外额度 {{.Reward.Bonus}} 次 · 已邀请 {{.Reward.Invited}} 人</p>
 {{if .Reward.Checked}}<p>今日已签到，明天再来。</p>{{else}}<form method="post" action="/action">{{template "captcha" .}}<button name="op" value="checkin">领取今日签到额度</button></form>{{end}}
 <details><summary>邀请注册</summary><p>每日前 5 位成功注册的好友，每人奖励你 100 次调用。所有奖励在北京时间零点清零，不改变每分钟限额。</p>
-{{if .Reward.Code}}<pre id="invite">{{.Base}}/register?ref={{.Reward.Code}}</pre><button data-copy="invite">复制邀请链接</button>{{else}}<form action="/action" method="post">{{template "captcha" .}}<button name="op" value="invite">生成专属链接</button></form>{{end}}</details>
+{{if .Reward.Code}}<pre id="invite">{{.Base}}/register?ref={{.Reward.Code}}</pre><button data-copy="invite">复制邀请链接</button><p><img loading="lazy" width="180" height="180" alt="专属邀请二维码" src="/member?export=qr"></p><a href="/member?export=qr" download="invite.png">保存二维码</a> · <a href="/member?export=poster">下载推广海报 SVG</a>{{if not .Me.Staff}}<p>当前直属充值返佣 {{.Benefits.Rate}}% · 累计净返佣 ¥{{money .MyCommission}}</p><small>按下单时比例计算，退款会冲回。收益在可结算收益中申请提现。</small>{{range .Commissions}}<p>{{.}}</p>{{end}}{{end}}{{else}}<form action="/action" method="post">{{template "captcha" .}}<button name="op" value="invite">生成专属链接</button></form>{{end}}</details>
 <a href="/developer">开发者入驻与投稿 →</a></article>{{end}}
 {{define "comments"}}
 <section class="docs" id="community"><article>{{if .Submitted}}<p role="status">已提交，请等待管理员审核。</p>{{end}}<h2>使用评价 {{.Rating}}</h2>

@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Loyalty
 	Business
 	DeliveryPage
 	SourcePage
@@ -110,11 +111,15 @@ func page(w http.ResponseWriter, r *http.Request) {
 		growthPage(t, r, &p)
 		portalPage(t, r, &p)
 		businessPage(t, r, &p)
+		loyaltyPage(t, &p)
 		return nil
 	})
 
 	if r.PathValue("slug") != "" && p.Article.Slug == "" {
 		http.NotFound(w, r)
+		return
+	}
+	if p.Path == "/member" && p.Me.Name != "" && memberFile(w, p, r.URL.Query().Get("export")) {
 		return
 	}
 	if p.Path == "/member" && p.Me.Name != "" && r.URL.Query().Get("export") == "csv" {

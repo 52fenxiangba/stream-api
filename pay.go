@@ -28,6 +28,8 @@ import (
 )
 
 type Order struct {
+	Promoter, Request, Rejection             string
+	Commission                               int
 	FrozenAt                                 int64
 	Review                                   string
 	Bonus, FirstOffer                        int
@@ -151,6 +153,7 @@ func checkout(w http.ResponseWriter, r *http.Request, u User) {
 			return errChannel
 		}
 		o.promotion(read[Campaign](t, "campaign"))
+		o.setCommission(t)
 		if e := indexOrder(t, o); e != nil {
 			return e
 		}
@@ -286,6 +289,9 @@ func settle(c, id, trade, amount string) error {
 				return invalid
 			}
 			if e := o.credit(t); e != nil {
+				return e
+			}
+			if e := o.postCommission(t, 1, "邀请充值返佣"); e != nil {
 				return e
 			}
 			u.Balance += o.Amount

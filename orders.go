@@ -134,11 +134,19 @@ func beginRefund(t *bolt.Tx, o *Order) error {
 				return e
 			}
 		}
+		if e := o.postCommission(t, -1, "退款冲回返佣"); e != nil {
+			return e
+		}
 		u.Balance -= o.Amount
 		if e := ledger(t, u, "退款冻结 "+o.ID, -o.Amount); e != nil {
 			return e
 		}
 		if e := saveUser(t, u); e != nil {
+			return e
+		}
+	}
+	if o.Request != "" {
+		if e := event(t, "mail:"+o.Owner, "退款已受理，等待渠道确认 · "+o.ID); e != nil {
 			return e
 		}
 	}
@@ -170,6 +178,9 @@ func reconcile(r *http.Request) error {
 			return fmt.Errorf("退款已结案")
 		}
 		if op == "refund" {
+			if r.PostFormValue("origin") == "exceptions" && (o.Request == "" || o.Rejection != "") {
+				return fmt.Errorf("退款申请不存在或已处理")
+			}
 			if o.Channel == "epay" && !strings.HasPrefix(env("EPAY_API"), "https://") {
 				return fmt.Errorf("缺少易支付管理接口")
 			}

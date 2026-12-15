@@ -212,6 +212,9 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				}
 				body = "已退回 · " + body
 			case "approve":
+				if read[int](t, "earn:"+v.Name) < 0 {
+					return fmt.Errorf("返佣已冲回，请先驳回并核对可结算余额")
+				}
 				body = "审核通过，待线下结算 · " + body
 			default:
 				return bad

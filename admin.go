@@ -32,6 +32,7 @@ var adminMenu = []menuItem{
 	{"staff", "管理员权限", "人员权限", "M3 4h18v16H3z M8 12l3 3 5-6"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
 	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
+	{"loyalty", "会员运营", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
 	{"campaigns", "充值与折扣", "", "M3 6h18v12H3z M12 6v12 M3 10h18"},
 	{"promos", "促销与优惠码", "", "M3 4h18v16H3z M8 16l8-8"},
 	{"payouts", "提现审核", "", "M3 5h18v14H3z M7 12h10"},
@@ -100,6 +101,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		upstreamPage(t, &p)
 		deliveryPage(t, &p)
 		businessPage(t, r, &p)
+		loyaltyPage(t, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -190,6 +192,10 @@ func adminReturn(op string) string {
 		return "/admin/submissions"
 	case "secrets", "delivery":
 		return "/admin/delivery"
+	case "benefit-config", "add-gift", "drop-gift":
+		return "/admin/loyalty"
+	case "deny-refund":
+		return "/admin/exceptions"
 	case "campaigns", "adverts":
 		return "/admin/" + op
 	case "revoke-device":

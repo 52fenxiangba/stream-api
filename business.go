@@ -122,6 +122,8 @@ func (o Order) Exception() string {
 	switch {
 	case o.Refund == "退款待核对":
 		return o.Refund
+	case o.Refund == "" && o.Request != "" && o.Rejection == "":
+		return "用户申请退款"
 	case o.Paid && o.Trade == "":
 		return "缺少渠道流水"
 	case !o.Paid && o.CheckoutFailed:

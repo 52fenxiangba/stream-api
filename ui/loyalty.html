@@ -1,0 +1,31 @@
+{{define "loyalty"}}
+{{if eq .Tab "loyalty"}}
+<article><small>邀请推广 · 累计</small><h2>付费转化 {{.Conversion}}</h2>
+<p>邀请注册 {{.Referrals}} 人 · 已充值 {{.Converted}} 人</p>
+<p>有效充值 ¥{{money .ReferredGross}} · 净返佣 ¥{{money .CommissionTotal}}</p>
+<small>按受邀账号去重，剔除已退款及退款待核对订单。净返佣含已结算部分。</small></article>
+<article><h2>会员权益与推广</h2><form action="/action" method="post">
+<label>注册体验天数<input required name="trial" type="number" min="0" max="30" value="{{.Benefits.Trial}}"></label>
+<label>直属邀请返佣 %<input required name="rate" type="number" min="0" max="30" value="{{.Benefits.Rate}}"></label>
+<label>提前几天提醒<input required name="notice" type="number" min="0" max="30" value="{{.Benefits.Notice}}"></label>
+<p class="wide">各项设为 0 即关闭。新注册赠普通 VIP。按下单时比例对充值本金返佣，退款会冲回。到期提醒发送站内消息。</p>
+<label class="wide">等级图标 · 每行填写等级名=图标<textarea name="badges" rows="4" placeholder="VIP=✦&#10;星耀会员=💎">{{range $k,$v:=.Benefits.Badges}}{{$k}}={{$v}}
+{{end}}</textarea></label>
+<a href="/admin/plans">管理自定义等级及配额 →</a>{{template "captcha" .}}<button name="op" value="benefit-config">保存设置</button></form></article>
+<article><h2>新增积分商品</h2><form action="/action" method="post">
+<label>商品名称<input name="title" required maxlength="32"></label>
+<label>兑换内容<select name="kind"><option>当日调用</option><option>VIP</option><option>SVIP</option></select></label>
+<label>次数或天数<input name="value" required type="number" min="1" max="100000"></label>
+<label>所需积分<input name="cost" required type="number" min="1" max="100000"></label>
+<label>库存<input name="stock" required type="number" min="1" max="100000"></label>
+<p>会员商品最多 365 天，调用次数当日有效。兑换成功即发放。</p>
+{{template "captcha" .}}<button name="op" value="add-gift">上架商品</button></form></article>
+<article><h2>在售商品 · {{len .Products}} / 24</h2>
+{{range .Products}}<details><summary>{{.Title}} · 剩余 {{.Stock}}</summary><p>{{.Kind}} × {{.Value}} · {{.Cost}} 积分</p><form action="/action" method="post"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="drop-gift">下架商品</button></form></details>{{else}}暂无商品{{end}}</article>
+{{end}}{{end}}
+{{define "gift-shop"}}
+{{if not .Me.Admin}}
+{{range .Products}}<details><summary>{{.Title}} · {{.Cost}} 积分</summary><p>{{.Kind}} × {{.Value}} · 剩余 {{.Stock}}</p>
+{{if and (gt .Stock 0) (ge $.Points .Cost)}}<form method="post" action="/action"><input name="id" type="hidden" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="get-gift">确认兑换</button></form>{{else}}积分不足或已兑完{{end}}</details>{{end}}
+{{if .GiftLog}}<details><summary>商品兑换记录</summary>{{range .GiftLog}}<p>{{.}}</p>{{end}}</details>{{end}}{{end}}
+{{end}}

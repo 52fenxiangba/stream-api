@@ -281,6 +281,9 @@ func action(w http.ResponseWriter, r *http.Request) {
 				if e := put(t, "joins:"+today(), read[int](t, "joins:"+today())+1); e != nil {
 					return e
 				}
+				if e := welcome(t, &u); e != nil {
+					return e
+				}
 				if e := awardInvite(t, u, f("ref")); e != nil {
 					return e
 				}
@@ -434,6 +437,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "benefit-config", "add-gift", "drop-gift", "get-gift", "request-refund", "deny-refund":
+			return loyaltyAction(t, u, r, op)
 		case "campaigns", "adverts", "missions", "vip-day", "revoke-device":
 			return businessAction(t, u, r, op)
 		case "compare", "menu-style", "exchange-points", "notify-settings", "readall":
@@ -545,9 +550,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(codes) > 0 {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Content-Disposition", "attachment; filename=vouchers.txt")
-		fmt.Fprintln(w, strings.Join(codes, "\n"))
+		downloadCards(w, r, codes)
 		return
 	}
 	if u.Staff() {
