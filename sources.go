@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,26 +26,35 @@ type result struct {
 
 var cache = map[string]result{}
 var cacheLock sync.Mutex
+var hitCount, lookupCount atomic.Uint64
 var flight singleflight.Group
 
 func cached(a API, q string, load func() (any, int)) (any, int) {
 	if a.TTL <= 0 {
 		return load()
 	}
-	key := strings.Join([]string{a.ID, a.Endpoint, a.Param, a.FieldPath, fmt.Sprint(a.TTL), q}, "\x00")
+	key := strings.Join([]string{a.ID, a.Endpoint, a.Param, a.FieldPath, fmt.Sprint(a.TTL, a.Routing), q}, "\x00")
 	v, _, _ := flight.Do(key, func() (any, error) {
+		lookupCount.Add(1)
 		cacheLock.Lock()
 		x, ok := cache[key]
 		cacheLock.Unlock()
 		if ok && time.Now().Before(x.Expires) {
+			hitCount.Add(1)
 			return x, nil
 		}
 		if a.Endpoint == "" {
 			if x, hit := redisRead(key); hit {
+				hitCount.Add(1)
 				return x, nil
 			}
 		}
 		d, s := load()
+		if a.ID == "history" && s >= 500 && ok && time.Since(x.Expires) < 7*24*time.Hour {
+			if old, yes := x.Data.(map[string]any); yes {
+				return result{map[string]any{"selected": old["selected"], "stale": true, "cached_until": x.Expires}, 200, x.Expires}, nil
+			}
+		}
 		x = result{d, s, time.Now().Add(time.Duration(a.TTL) * time.Second)}
 		if s == 200 {
 			if b, e := json.Marshal(d); e == nil && len(b) < 65536 {
@@ -80,7 +91,12 @@ func endpointOK(s string) bool {
 }
 func missing(a API) bool {
 	if a.Endpoint != "" {
-		return !endpointOK(a.Endpoint)
+		for _, o := range a.origins() {
+			if endpointOK(o.Endpoint) {
+				return false
+			}
+		}
+		return true
 	}
 	switch a.ID {
 	case "weather", "forecast", "air":
@@ -163,10 +179,10 @@ func source(a API, q string) (any, int) {
 	}
 	var endpoint, alternate string
 	var fields []string
-	custom := a.Endpoint != ""
-	if custom {
-		endpoint = a.Endpoint + "?" + url.Values{a.Param: {q}}.Encode()
-	} else {
+	if a.Endpoint != "" {
+		return routed(a, q)
+	}
+	{
 		switch a.ID {
 		case "ssl", "title", "favicon", "dns":
 			return siteData(a.ID, q)
@@ -266,18 +282,33 @@ func source(a API, q string) (any, int) {
 					return analysisResult(a.ID, q)
 				}
 			}
+			for _, tool := range libraryTools {
+				if tool.ID == a.ID {
+					return libraryResult(tool, q)
+				}
+			}
 			return tools(a.ID, q)
 		}
 	}
+	if a.ID == "history" {
+		c := client
+		c.Timeout = 4 * time.Second
+		v, s := fetchJSON(c, endpoint, alternate, "", "", a.ID, fields)
+		if s == 200 {
+			return v, s
+		}
+		return historyBackup(q)
+	}
+	return fetchJSON(client, endpoint, alternate, "", "", a.ID, fields)
+}
+func fetchJSON(client http.Client, endpoint, alternate, token, path, id string, fields []string) (any, int) {
 	req, e := http.NewRequest("GET", endpoint, nil)
 	if e != nil {
 		return "数据源配置错误", 503
 	}
 	req.Header.Set("User-Agent", "StreamAPI/1.0 ("+base+")")
-	if custom {
-		if k := env("UPSTREAM_" + strings.ToUpper(a.ID)); k != "" {
-			req.Header.Set("Authorization", "Bearer "+k)
-		}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	res, e := client.Do(req)
 	if alternate != "" && (e != nil || res.StatusCode >= 500) {
@@ -307,8 +338,8 @@ func source(a API, q string) (any, int) {
 	if res.StatusCode != 200 || decoder.Decode(&v) != nil {
 		return "上游响应异常", 502
 	}
-	if custom && a.FieldPath != "" {
-		for _, key := range strings.Split(a.FieldPath, ".") {
+	if path != "" {
+		for _, key := range strings.Split(path, ".") {
 			m, _ := v.(map[string]any)
 			v = m[key]
 			if v == nil {
@@ -316,10 +347,10 @@ func source(a API, q string) (any, int) {
 			}
 		}
 	}
-	if a.ID == "pypi" || a.ID == "doi" {
+	if id == "pypi" || id == "doi" {
 		m, _ := v.(map[string]any)
 		v = m["info"]
-		if a.ID == "doi" {
+		if id == "doi" {
 			v = m["message"]
 		}
 	}
@@ -335,4 +366,32 @@ func source(a API, q string) (any, int) {
 		v = out
 	}
 	return v, 200
+}
+
+func historyBackup(q string) (any, int) {
+	d, e := time.Parse("2006-01-02", "2000-"+q)
+	if e != nil {
+		return "请填写 MM-DD", 400
+	}
+	endpoint := fmt.Sprintf("https://history.muffinlabs.com/date/%d/%d", d.Month(), d.Day())
+	c := client
+	c.Timeout = 9 * time.Second
+	data, status := fetchJSON(c, endpoint, "", "", "data.Events", "", nil)
+	if status != 200 {
+		return "历史数据源暂不可用", 502
+	}
+	entries, _ := data.([]any)
+	var selected []map[string]any
+	for _, item := range entries {
+		entry, _ := item.(map[string]any)
+		text, _ := entry["text"].(string)
+		year, err := strconv.Atoi(fmt.Sprint(entry["year"]))
+		if err == nil && text != "" {
+			selected = append(selected, map[string]any{"year": year, "text": text})
+		}
+	}
+	if len(selected) == 0 {
+		return "未找到有效事件", 502
+	}
+	return map[string]any{"selected": selected, "source": endpoint, "attribution": "Wikipedia via Muffinlabs · extracted year and text", "license": "https://creativecommons.org/licenses/by-sa/3.0/"}, 200
 }

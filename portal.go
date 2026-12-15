@@ -49,7 +49,7 @@ func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
 		p.IconOptions = iconOptions
 		p.Menu = slices.Clone(p.Menu)
 		for i, it := range p.Menu {
-			if icon := iconOptions[p.Icons[it.ID]]; icon != "" {
+			if icon := iconOptions[p.MenuStyle.Icons[it.ID]]; icon != "" {
 				p.Menu[i].Icon = icon
 			}
 		}
@@ -160,6 +160,9 @@ func portalAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 		}
 		return put(t, "notify:"+n, f("emailalert") != "")
 	case "readall":
+		if e := t.Bucket([]byte("site")).Delete([]byte("outbox:" + n)); e != nil {
+			return e
+		}
 		return put(t, "unread:"+n, 0)
 	case "exchange-points":
 		price := map[string]int{"small": 10, "large": 40}[f("gift")]
@@ -293,28 +296,92 @@ func compareOrders(t *bolt.Tx, r *http.Request) error {
 	return event(t, "reconciliation", fmt.Sprintf("%s · %s · 匹配 %d 笔 · 异常 %d 笔　%s", day, ch, matched, len(problems), strings.Join(problems[:min(10, len(problems))], "，")))
 }
 
-var notices = make(chan string, 128)
+type MailJob struct {
+	Name, ID string
+	Attempts int
+	Next     int64
+}
+
+var notices = make(chan struct{}, 1)
 
 func markUnread(t *bolt.Tx, n string) error {
 	k := "unread:" + n
-	if read[bool](t, "notify:"+n) && mailOn() && read[int](t, k) == 0 {
-		addr := read[User](t, "user:"+n).Email
-		if addr != "" {
-			t.OnCommit(func() {
-				select {
-				case notices <- addr:
-				default:
-					log.Print("邮件提醒队列已满")
-				}
-			})
+	if read[bool](t, "notify:"+n) && read[int](t, k) == 0 && read[User](t, "user:"+n).Email != "" {
+		if e := put(t, "outbox:"+n, MailJob{Name: n, ID: uuid()}); e != nil {
+			return e
 		}
+		t.OnCommit(func() {
+			select {
+			case notices <- struct{}{}:
+			default:
+			}
+		})
 	}
 	return put(t, k, min(100, read[int](t, k)+1))
 }
+func flushNotices(send func(string, string, string) error) error {
+	if !mailOn() {
+		return nil
+	}
+	var jobs []MailJob
+	if e := db.View(func(t *bolt.Tx) error { jobs = scan[MailJob](t, "outbox:"); return nil }); e != nil {
+		return e
+	}
+	for _, job := range jobs {
+		if job.Next > time.Now().Unix() {
+			continue
+		}
+		n := job.Name
+		k := "outbox:" + n
+		var addr string
+		if e := db.View(func(t *bolt.Tx) error {
+			u := read[User](t, "user:"+n)
+			if read[MailJob](t, k).ID == job.ID && read[bool](t, "notify:"+n) && read[int](t, "unread:"+n) > 0 && !u.Disabled {
+				addr = u.Email
+			}
+			return nil
+		}); e != nil {
+			return e
+		}
+		var err error
+		if addr != "" {
+			err = send(addr, "Stream API notification", "您有新的站内消息，请登录溪流 API 会员中心查看。")
+		}
+		if e := db.Update(func(t *bolt.Tx) error {
+			if read[MailJob](t, k).ID != job.ID {
+				return nil
+			}
+			if addr != "" {
+				status := "渠道已接受"
+				if err != nil {
+					status = "投递失败"
+				}
+				if e := event(t, "delivery-log", "SMTP · 站内提醒 · "+status); e != nil {
+					return e
+				}
+			}
+			if err != nil && job.Attempts < 3 {
+				job.Next = time.Now().Unix() + []int64{60, 300, 900}[job.Attempts]
+				job.Attempts++
+				return put(t, k, job)
+			}
+			return t.Bucket([]byte("site")).Delete([]byte(k))
+		}); e != nil {
+			return e
+		}
+	}
+	return nil
+}
 func sendNotices() {
-	for addr := range notices {
-		if deliverMessage(addr, "Stream API notification", "您有新的站内消息，请登录溪流 API 会员中心查看。") != nil {
-			log.Print("站内消息邮件提醒投递失败")
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if e := flushNotices(deliverMessage); e != nil {
+			log.Print("邮件提醒队列读取失败")
+		}
+		select {
+		case <-ticker.C:
+		case <-notices:
 		}
 	}
 }

@@ -102,11 +102,15 @@ var pins = map[string]mailPin{}
 var sendPin = deliverPin
 
 func deliverPin(to, code string) error {
-	return deliverMessage(to, "Stream API verification", fmt.Sprintf("溪流 API 验证码 %s，5 分钟内有效。请勿转发。如非本人操作，请忽略。", code))
+	d := activeDelivery.Load()
+	if d == nil {
+		return fmt.Errorf("请检查配置")
+	}
+	return deliverMessage(to, "Stream API verification", strings.NewReplacer("{code}", code, "{minutes}", fmt.Sprint(d.Minutes)).Replace(d.Message))
 }
 func deliverMessage(to, subject, body string) error {
-	host, user, pass := env("SMTP_HOST"), env("SMTP_USER"), env("SMTP_PASS")
-	from := address(env("SMTP_FROM"))
+	host, user, pass := credential("SMTP_HOST"), credential("SMTP_USER"), credential("SMTP_PASS")
+	from := address(credential("SMTP_FROM"))
 	if from == "" {
 		from = address(user)
 	}
@@ -145,11 +149,20 @@ func deliverMessage(to, subject, body string) error {
 	return w.Close()
 }
 func requestMail(purpose, addr string) error {
+	var d Delivery
+	if err := db.View(func(t *bolt.Tx) error { d = policy(t); return nil }); err != nil {
+		return err
+	}
+	provider := "SMTP"
 	send := sendPin
 	ready := mailOn()
 	if phonePattern.MatchString(addr) {
 		ready = smsOn()
+		provider = d.Provider
 		send = sendSMS
+		if provider == "腾讯云" {
+			send = tencentSMS
+		}
 	}
 	if !ready || addr == "" {
 		return fmt.Errorf("请检查验证码渠道配置")
@@ -162,7 +175,7 @@ func requestMail(purpose, addr string) error {
 			delete(pins, k)
 		}
 	}
-	if len(pins) >= 5000 || pins[key].Until.After(now.Add(4*time.Minute)) {
+	if len(pins) >= 5000 || pins[key].Until.After(now.Add(time.Duration(d.Minutes-1)*time.Minute)) {
 		pinMu.Unlock()
 		return fmt.Errorf("请稍后再发送验证码")
 	}
@@ -172,9 +185,16 @@ func requestMail(purpose, addr string) error {
 		return e
 	}
 	code := fmt.Sprintf("%06d", x)
-	pins[key] = mailPin{code, now.Add(5 * time.Minute), 5}
+	pins[key] = mailPin{code, now.Add(time.Duration(d.Minutes) * time.Minute), 5}
 	pinMu.Unlock()
-	if e = send(addr, code); e != nil {
+	if provider != "SMTP" {
+		e = db.Update(func(t *bolt.Tx) error { return reserveSMS(t, d) })
+	}
+	if e == nil {
+		e = send(addr, code)
+	}
+	logDelivery(provider, purpose, e)
+	if e != nil {
 		pinMu.Lock()
 		if pins[key].Code == code {
 			delete(pins, key)

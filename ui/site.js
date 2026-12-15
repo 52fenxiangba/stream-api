@@ -12,21 +12,42 @@ if(search){
  const groups=Object.assign(Object.create(null),loadLocal('groups',{}))
  const rebuild=()=>{
   folder.length=1
-  for(const name of new Set([...document.querySelectorAll('.star[aria-pressed=true]')].map(b=>groups[b.dataset.id]||'默认收藏')))folder.add(new Option(name,name))
+  for(const name of new Set(tiles.map(t=>t.querySelector(".star")).filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>groups[b.dataset.id]||'默认收藏')))folder.add(new Option(name,name))
  }
+ const more=document.querySelector('#more')
+ let batch=[],cursor=0
+ function reveal(){
+ const end=Math.min(cursor+36,batch.length)
+ if(cursor>=end){more.hidden=true;return}
+ const chunk=document.createElement('div')
+ chunk.className='page-chunk'
+ for(;cursor<end;cursor++){batch[cursor].hidden=false;chunk.append(batch[cursor])}
+ lib.append(chunk)
+ more.hidden=cursor>=batch.length
+ }
+ function paginate(){
+ batch=ordered.filter(t=>t.dataset.match==='1')
+ lib.replaceChildren()
+
+ for(const t of batch)t.hidden=true
+ cursor=0;reveal()
+ }
+ more.onclick=reveal
+ if('IntersectionObserver' in window)new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))reveal()},{rootMargin:'320px'}).observe(more)
+ document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.target.matches('input,textarea,select')){e.preventDefault();search.focus()}})
  let recentOrder=false
  const forget=document.querySelector('#forget')
- forget.onclick=()=>{recent=[];saveLocal('recent',recent);filter()}
+ forget.onclick=()=>{document.querySelector("#personal")?.remove();recent=[];saveLocal('recent',recent);filter()}
  function filter(){
  forget.hidden=selected!=='最近访问'||!recent.length
  folders.hidden=selected!=='已收藏'
 
  let count=0
- for(const card of document.querySelectorAll('.card')){
+ for(const card of cards){
  const tile=card.closest('.tile'),star=tile.querySelector('.star')
  const match=selected==='全部'||(selected==='免费'&&card.dataset.vip==='false'&&card.dataset.fee==='0'||selected==='按次付费'&&Number(card.dataset.fee)>0)||card.dataset.group===selected||(selected==='会员专享'&&card.dataset.vip==='true')||(selected==='最近访问'&&recent.includes(star.dataset.id))||(selected==='已收藏'&&star.getAttribute('aria-pressed')==='true'&&(!folder.value||(groups[star.dataset.id]||'默认收藏')===folder.value))
  tile.hidden=!(match&&card.textContent.toLowerCase().includes(search.value.trim().toLowerCase()))
- if(!tile.hidden)count++
+ tile.dataset.match=tile.hidden?"0":"1";if(!tile.hidden)count++
  }
  document.querySelector('#empty').hidden=count!==0
  document.querySelector('#matches').textContent='共 '+count+' 项'
@@ -35,19 +56,35 @@ if(search){
  if(selected==='全部')url.searchParams.delete('group');else url.searchParams.set('group',selected)
  if(search.value.trim())url.searchParams.set('q',search.value.trim());else url.searchParams.delete('q')
  history.replaceState(null,'',url)
- if(selected==='最近访问')lib.append(...tiles.filter(t=>!t.hidden).sort((a,b)=>recent.indexOf(a.querySelector('.star').dataset.id)-recent.indexOf(b.querySelector('.star').dataset.id)))
+ if(selected==='最近访问')ordered=tiles.slice().sort((a,b)=>recent.indexOf(a.querySelector('.star').dataset.id)-recent.indexOf(b.querySelector('.star').dataset.id))
  else if(recentOrder)sortTiles()
- recentOrder=selected==='最近访问'
+ paginate();recentOrder=selected==='最近访问'
  }
  filters.forEach(button=>button.onclick=()=>{selected=button.textContent;filters.forEach(b=>b.setAttribute('aria-pressed',b===button));filter()})
  search.oninput=filter
  const lib=document.querySelector('#library'),tiles=[...lib.children]
- const ordering=document.querySelector('#sort');ordering.onchange=sortTiles
+ lib.classList.add('paged')
+ const cards=tiles.map(t=>t.querySelector('.card'))
+ let ordered=tiles
+ const interests=new Map()
+ for(const t of tiles){if(recent.includes(t.querySelector('.star').dataset.id)){const g=t.querySelector('.card').dataset.group;interests.set(g,(interests.get(g)||0)+1)}}
+ if(interests.size){
+ const list=document.createElement('div');list.id='personal';list.className='quick'
+ const label=document.createElement('strong');label.textContent='根据最近访问';list.append(label)
+ for(const t of tiles.filter(t=>interests.has(t.querySelector('.card').dataset.group)&&!recent.includes(t.querySelector('.star').dataset.id)).sort((a,b)=>interests.get(b.querySelector('.card').dataset.group)-interests.get(a.querySelector('.card').dataset.group)||b.dataset.calls-a.dataset.calls).slice(0,4)){
+ const link=document.createElement('a');link.href=t.querySelector('a').href;link.textContent=t.querySelector('h2').firstChild.textContent;list.append(link)
+ }
+ if(list.children.length>1)document.querySelector('.explore').append(list)
+ }
+ const top=tiles.slice().sort((a,b)=>b.dataset.calls-a.dataset.calls).slice(0,6)
+ for(const t of top){const trend=t.querySelector('[data-trend]');if(trend)trend.hidden=false}
+ for(const t of tiles){t.style.setProperty('--tile-hue',String((Number(t.dataset.seq)*137+160)%360))}
+ const ordering=document.querySelector('#sort');ordering.onchange=()=>{sortTiles();paginate()}
  function sortTiles(){
  const copy=tiles.slice()
  if(ordering.selectedIndex===1)copy.sort((a,b)=>b.dataset.calls-a.dataset.calls)
  if(ordering.selectedIndex===2)copy.sort((a,b)=>b.dataset.seq-a.dataset.seq)
- lib.append(...copy)
+ ordered=copy
  }
  for(const b of lib.querySelectorAll('.star')){
  const key=scope+'star:'+b.dataset.id
@@ -64,7 +101,7 @@ if(search){
  rebuild()
  folder.onchange=filter
  document.querySelector('#assign').onclick=()=>{
- const visible=tiles.filter(t=>!t.hidden)
+ const visible=batch
  if(!visible.length){alert('请先收藏接口，或调整搜索条件');return}
  const name=prompt('将当前显示的 '+visible.length+' 项移入哪个收藏夹？可以先通过搜索缩小范围。')
  if(!name?.trim())return
@@ -73,7 +110,7 @@ if(search){
  saveLocal('groups',groups);rebuild();folder.value=label;filter()
  }
  random.onclick=()=>{
- const choices=tiles.filter(t=>!t.hidden)
+ const choices=batch
  if(choices.length)location.assign(choices[Math.floor(Math.random()*choices.length)].querySelector('a').href)
  }
  if(![...filters].some(b=>b.textContent===selected))selected='全部'
@@ -132,3 +169,11 @@ if(mailForm){
  }
  }
 }
+
+const tone=document.querySelector('#tone')
+function setTone(mode){
+ document.body.dataset.tone=mode
+ if(tone)tone.textContent=mode==='dark'?'深色':mode==='light'?'浅色':'自动'
+}
+setTone(loadLocal('tone','auto'))
+if(tone)tone.onclick=()=>{const next={auto:'light',light:'dark',dark:'auto'}[document.body.dataset.tone]||'auto';setTone(next);saveLocal('tone',next)}

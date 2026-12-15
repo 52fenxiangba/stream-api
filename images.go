@@ -46,6 +46,10 @@ func picture(id, q string, raw []byte) (any, int) {
 	kind := "png"
 	quality := 90
 	switch id {
+	case "imginfo":
+		return map[string]int{"width": c.Width, "height": c.Height, "pixels": c.Width * c.Height}, 200
+	case "rotate90", "rotate180", "flipx", "flipy", "grayscale", "negative", "square":
+		im = transformImage(id, im)
 	case "scan":
 		bitmap, e := gozxing.NewBinaryBitmapFromImage(im)
 		if e == nil {

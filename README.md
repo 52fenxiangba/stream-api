@@ -1,4 +1,4 @@
-# 溪流 API v1.7.0
+# 溪流 API v1.8.0
 
 Go 1.27.4，内嵌 HTML 模板、CSS、SVG 与原生浏览器脚本。业务逻辑和支付均用 Go 编写。单进程 bbolt 数据库，无需 Node 或 MySQL。适合小型站点，暂不支持多实例共用数据库。
 
@@ -43,7 +43,7 @@ curl -G http://127.0.0.1:8080/v1/github --data-urlencode 'q=golang/go'
 curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
 ```
 
-文本 q 最多 4096 字节。支持 GET、POST 表单、POST JSON（见 /guide），图片操作用 multipart/form-data，file 最大 4 MiB，限 400 万像素。GET 参数可能进入代理日志。禁止上传密钥及隐私信息。内置 300 项，默认展示 289 项，在线接口依赖上游配额和网络。详情见 OPERATIONS.md。
+文本 q 最多 4096 字节。支持 GET、POST 表单、POST JSON（见 /guide），图片操作用 multipart/form-data，file 最大 4 MiB，限 400 万像素。GET 参数可能进入代理日志。禁止上传密钥及隐私信息。内置 350 项，默认展示 339 项，在线接口依赖上游配额和网络。详情见 OPERATIONS.md。
 
 ## 支付接入
 
@@ -64,6 +64,7 @@ curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
 - v0.3.0 增加外部数据、瀑布流、分类搜索、深色模式、限流、SEO 和交易测试。保留旧版本用于回滚。
 - v0.4.0 至 v0.8.0 新增工具、图片处理、运营与财务功能。
 - v1.0.0 提供运营、支付与卡密功能。
+- v1.8.0 新增 50 个工具、可切换上游、验证码渠道管理、加密参数、腾讯云短信、投递预算、持久化通知队列、分批瀑布流和后台导航搜索。详见 [运行手册](OPERATIONS.md)。
 - v1.7.0 新增阿里云短信、SMTP 邮箱四场景验证设置、50 个本地工具、独立状态页和历史可用率、积分商城、消息提醒、分成榜、菜单样式、文章封面与富文本、账单核对和升级前恢复演练。
 - v1.6.0 新增 47 个本地工具、账号收藏和评分榜、自定义会员权益、批量接口管理、站内预警、调用日志筛选与 CSV、文章管理、百度链接推送、支付渠道管理和备份演练与版本检查。详见 OPERATIONS.md。
 - v1.5.0 新增 40 个本地工具、分类与排期、公开日志、两款主题及品牌色、连续签到、人工实名审核、密钥权限、实时大屏、接口文档导出和宝塔首次安装脚本。详见 OPERATIONS.md。
@@ -72,7 +73,7 @@ curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
 - v1.2.0 新增开发者投稿、评价与报错审核、签到邀请、排行榜、接口专题及三篇教程。后台可切换首页、导入导出自定义接口、查看健康告警。Redis 与外部通知默认关闭，配置见 OPERATIONS.md。
 - v1.1.0 新增独立左侧导航后台、15 个接口、首页专题、随机探索与一键复制。升级前备份旧二进制和 stream.db，先在副本上演练。
 
-百度 SEO 技能本地 check 检查默认站点地图中 311 个页面（包含分类、教程、排行和接口详情）。站点地图 /sitemap.xml，抓取说明 /robots.txt。上线后检查正式域名、反代和更新日期，再决定是否提交。更新内容时同步修改 public.go 的 updated。
+百度 SEO 技能本地 check 检查默认站点地图中 361 个页面（包含分类、教程、排行和接口详情）。站点地图 /sitemap.xml，抓取说明 /robots.txt。上线后检查正式域名、反代和更新日期，再决定是否提交。更新内容时同步修改 public.go 的 updated。
 
 Apple Design 审查参考 layout.md › Visual hierarchy 的 “Order content by relative importance.” 和 buttons.md › Best practices 的 “Make buttons easy for people to use.”。先显示搜索与核心数据，操作控件最小高度 44 CSS 像素，窄屏改为单列，支持键盘焦点、深色与减少动画偏好。未做真机或读屏器认证。
 

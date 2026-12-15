@@ -17,6 +17,7 @@ var adminMenu = []menuItem{
 	{"live", "实时大屏", "", "M3 3h18v14H3z M7 21h10 M7 11l3-3 3 4 4-5"},
 	{"apis", "接口管理", "接口服务", "M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"},
 	{"groups", "分类管理", "", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},
+	{"sources", "数据源管理", "", "M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2"},
 	{"bulk", "批量操作", "", "M3 6h18M3 12h18M3 18h18"},
 	{"new", "新增接口", "", "M12 4v16M4 12h16"},
 	{"verification", "开发者实名", "", "M3 4h18v16H3z M7 12l3 3 7-7"},
@@ -26,6 +27,7 @@ var adminMenu = []menuItem{
 	{"transfer", "批量导入导出", "", "M3 7h18l-5-5M21 17H3l5 5"},
 	{"menu", "菜单样式", "", "M3 6h18M3 12h18M3 18h18"},
 	{"appearance", "首页模板", "", "M3 3h18v18H3z M3 10h18M10 10v11"},
+	{"delivery", "验证码渠道", "", "M3 5h18v14H3z M3 5l9 8 9-8"},
 	{"auth", "验证码设置", "身份验证", "M12 3l9 4v5q0 6-9 10-9-4-9-10V7z M8 12l3 3 5-6"},
 	{"staff", "管理员权限", "人员权限", "M3 4h18v16H3z M8 12l3 3 5-6"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
@@ -90,6 +92,8 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		growthPage(t, r, &p)
 		verificationPage(t, r, &p)
 		portalPage(t, r, &p)
+		upstreamPage(t, &p)
+		deliveryPage(t, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -178,6 +182,10 @@ func adminReturn(op string) string {
 		return "/admin/staff"
 	case "review":
 		return "/admin/submissions"
+	case "secrets", "delivery":
+		return "/admin/delivery"
+	case "sources":
+		return "/admin/sources"
 	case "compare":
 		return "/admin/reports"
 	case "menu-style":

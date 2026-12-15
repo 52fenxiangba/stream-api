@@ -25,16 +25,9 @@ var scenes = []string{"admin-login", "login", "register", "recover"}
 var phonePattern = regexp.MustCompile("^1[3-9][0-9]{9}$")
 
 func mailOn() bool {
-	return env("SMTP_HOST") != "" && env("SMTP_USER") != "" && env("SMTP_PASS") != "" && (address(env("SMTP_FROM")) != "" || address(env("SMTP_USER")) != "")
+	return credential("SMTP_HOST") != "" && credential("SMTP_USER") != "" && credential("SMTP_PASS") != "" && (address(credential("SMTP_FROM")) != "" || address(credential("SMTP_USER")) != "")
 }
-func smsOn() bool {
-	for _, k := range []string{"ALIBABA_CLOUD_ACCESS_KEY_ID", "ALIBABA_CLOUD_ACCESS_KEY_SECRET", "ALI_SMS_SIGN", "ALI_SMS_TEMPLATE"} {
-		if strings.TrimSpace(env(k)) == "" {
-			return false
-		}
-	}
-	return true
-}
+
 func configured(v string) bool { return v == "email" && mailOn() || v == "sms" && smsOn() }
 func contact(v string, r *http.Request) string {
 	if v == "email" {
@@ -184,11 +177,11 @@ var sendSMS = deliverSMS
 
 func deliverSMS(phone, code string) error {
 	bad := fmt.Errorf("短信发送失败")
-	if !smsOn() || !phonePattern.MatchString(phone) {
+	if !providerReady("阿里云") || !phonePattern.MatchString(phone) {
 		return bad
 	}
 	param, _ := json.Marshal(map[string]string{"code": code})
-	q := url.Values{"PhoneNumbers": {phone}, "SignName": {env("ALI_SMS_SIGN")}, "TemplateCode": {env("ALI_SMS_TEMPLATE")}, "TemplateParam": {string(param)}}
+	q := url.Values{"PhoneNumbers": {phone}, "SignName": {credential("ALI_SMS_SIGN")}, "TemplateCode": {credential("ALI_SMS_TEMPLATE")}, "TemplateParam": {string(param)}}
 	query := strings.ReplaceAll(q.Encode(), "+", "%20")
 	req, e := http.NewRequest("POST", "https://dysmsapi.aliyuncs.com/?"+query, nil)
 	if e != nil {
@@ -206,9 +199,9 @@ func deliverSMS(phone, code string) error {
 		headers += k + ":" + req.Header.Get(k) + "\n"
 	}
 	canonical := "POST\n/\n" + query + "\n" + headers + "\n" + names + "\n" + digest
-	mac := hmac.New(sha256.New, []byte(env("ALIBABA_CLOUD_ACCESS_KEY_SECRET")))
+	mac := hmac.New(sha256.New, []byte(credential("ALIBABA_CLOUD_ACCESS_KEY_SECRET")))
 	fmt.Fprintf(mac, "ACS3-HMAC-SHA256\n%x", sha256.Sum256([]byte(canonical)))
-	req.Header.Set("Authorization", fmt.Sprintf("ACS3-HMAC-SHA256 Credential=%s,SignedHeaders=%s,Signature=%x", env("ALIBABA_CLOUD_ACCESS_KEY_ID"), names, mac.Sum(nil)))
+	req.Header.Set("Authorization", fmt.Sprintf("ACS3-HMAC-SHA256 Credential=%s,SignedHeaders=%s,Signature=%x", credential("ALIBABA_CLOUD_ACCESS_KEY_ID"), names, mac.Sum(nil)))
 	res, e := publisher.Do(req)
 	if e != nil {
 		return bad

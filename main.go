@@ -27,6 +27,8 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	DeliveryPage
+	SourcePage
 	Portal
 	Growth
 	Platform
@@ -156,6 +158,9 @@ func main() {
 		log.Fatal(e)
 	}
 	if e = db.Update(migrate); e != nil {
+		log.Fatal(e)
+	}
+	if e = db.View(loadDelivery); e != nil {
 		log.Fatal(e)
 	}
 	if e = db.Update(initAdmin); e != nil {

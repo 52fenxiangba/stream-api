@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	Routing                                   Routing
 	Starts, Ends                              string
 	Fee, Share                                int
 	SuperOnly                                 bool
@@ -79,7 +80,7 @@ var extra = []API{
 	{ID: "unix", Group: "开发工具", Name: "日期转时间戳", Icon: "UN", Sample: "2026-01-01 00:00:00", Desc: "Unix 秒数。", Field: "北京时间 YYYY-MM-DD HH:mm:ss → Unix 秒数"},
 	{ID: "release", Group: "数据内容", Name: "GitHub 最新发布", Icon: "RE", Sample: "cli/cli", Desc: "最近正式发布的版本、链接和日期。", Field: "作者/仓库名 → 最近正式发布的版本、链接和日期"},
 	{ID: "quote", Group: "数据内容", Name: "每日一句", Icon: "QU", Sample: "", Desc: "每日轮换的短句。", Field: "无需参数 → 每日轮换的短句"},
-	{ID: "history", Group: "数据内容", Name: "历史上的今天", Icon: "HI", Sample: "12-15", Desc: "历史事件列表。", Field: "月-日 → 历史事件列表"},
+	{ID: "history", Group: "数据内容", Name: "历史上的今天", Icon: "HI", Sample: "12-15", Desc: "历史事件列表。备用数据由 Muffinlabs 整理自 Wikipedia，提取年份和文字，遵循 CC BY-SA 3.0。", Field: "月-日 → 历史事件列表"},
 	{ID: "poem", Group: "数据内容", Name: "随机诗词", Icon: "PO", Sample: "", Desc: "古诗名句及作者。", Field: "无需参数 → 古诗名句及作者"},
 	{ID: "idiom", Group: "数据内容", Name: "随机成语", Icon: "ID", Sample: "", Desc: "成语与释义。", Field: "无需参数 → 成语与释义"},
 	{ID: "meaning", Group: "数据内容", Name: "成语解释", Icon: "ME", Sample: "水到渠成", Desc: "本地词库释义。", Field: "四字成语 → 本地词库释义"},
@@ -97,6 +98,7 @@ func init() {
 	catalog = append(catalog, toolbox...)
 	catalog = append(catalog, dataTools...)
 	catalog = append(catalog, analysisTools...)
+	catalog = append(catalog, libraryTools...)
 	for i := range catalog {
 		a := &catalog[i]
 		switch a.ID {

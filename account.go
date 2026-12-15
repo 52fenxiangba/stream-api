@@ -219,6 +219,14 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	var u User
 	db.View(func(t *bolt.Tx) error { u = current(t, r); return nil })
+	if op == "test-delivery" {
+		if e := testDelivery(r, u); e != nil {
+			bad(e.Error())
+			return
+		}
+		goTo("/admin/delivery")
+		return
+	}
 	if op == "sendmail" {
 		target, via, e := requestCode(r, u)
 		if e != nil {
@@ -415,6 +423,13 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return put(t, "cover:"+strings.TrimSpace(f("id")), portrait)
 			}
 			return nil
+		case "secrets", "delivery":
+			return saveDelivery(t, r, u, op)
+		case "sources":
+			if !u.Admin {
+				return invalid
+			}
+			return saveSources(t, r)
 		case "authsettings":
 			return saveModes(t, u, r)
 		case "warn", "favorite", "bulk", "channel", "pushconfig", "indexed":

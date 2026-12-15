@@ -15,7 +15,7 @@ mobile.onchange=()=>toggle(false)
 menu.onclick=()=>toggle(true)
 select('#close').onclick=shade.onclick=()=>toggle(false)
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!shade.hidden)toggle(false)})
-for(const [input,items] of [['#filterUsers','#users details'],['#filterAPI','#adminAPIs article']]){
+for(const [input,items] of [['#route-search','#route-list details'],['#filterUsers','#users details'],['#filterAPI','#adminAPIs article']]){
  const el=select(input)
  if(!el)continue
  const rows=[...document.querySelectorAll(items)]
@@ -129,3 +129,38 @@ for(const btn of document.querySelectorAll('[data-mark]')){
  text.focus()
  }
 }
+
+const navlinks=[...drawer.querySelectorAll('nav a')]
+const navfind=select('#navfind')
+navfind.oninput=()=>{
+ const q=navfind.value.trim().toLowerCase()
+ for(const link of navlinks)link.hidden=!((link.textContent+' '+link.pathname).toLowerCase().includes(q))
+ for(const label of drawer.querySelectorAll('nav small'))label.hidden=!!q
+}
+navfind.onkeydown=e=>{if(e.key==='Enter')navlinks.find(a=>!a.hidden)?.click()}
+for(const label of drawer.querySelectorAll('nav small')){
+ const btn=document.createElement('button')
+ btn.textContent=label.textContent;btn.type='button';btn.setAttribute('aria-expanded','true')
+ btn.onclick=()=>{
+ const fold=btn.getAttribute('aria-expanded')==='true'
+ btn.setAttribute('aria-expanded',String(!fold))
+ for(let el=label.nextElementSibling;el?.matches('a');el=el.nextElementSibling)el.hidden=fold
+ }
+ label.replaceChildren(btn)
+}
+navfind.addEventListener('input',()=>drawer.querySelectorAll('nav small button').forEach(b=>b.setAttribute('aria-expanded','true')))
+try{
+ const current=navlinks.find(a=>a.hasAttribute('aria-current'))
+ const recent=JSON.parse(sessionStorage.getItem('admin-tabs')||'[]')
+ let pages=[current.pathname,...recent.filter(s=>s!==current.pathname)].slice(0,6)
+ const save=()=>sessionStorage.setItem('admin-tabs',JSON.stringify(pages))
+ save()
+ for(const path of pages){
+ const link=navlinks.find(a=>a.pathname===path);if(!link)continue
+ const tab=document.createElement('span'),a=document.createElement('a')
+ a.href=link.href;a.textContent=link.textContent;tab.append(a)
+ if(link===current)a.setAttribute('aria-current','page')
+ else{const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','关闭'+link.textContent);close.onclick=()=>{pages=pages.filter(p=>p!==path);save();tab.remove()};tab.append(close)}
+ select('#worktabs').append(tab)
+ }
+}catch{}

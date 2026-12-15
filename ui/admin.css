@@ -82,3 +82,15 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 #sidebar{background:var(--side,#102739)}#sidebar [aria-current]{background:var(--active,#007b71)}
 .format{display:flex;flex-wrap:wrap;gap:8px}.format button{width:auto;flex:1;background:var(--soft);color:var(--accent)}
 .cover{max-width:100%;height:auto;border-radius:14px}
+
+#sidebar nav [hidden]{display:none}
+#sidebar .navfind{display:block;margin:0 14px 10px}#navfind{color:white;background:#ffffff12;border-color:#ffffff30;width:100%;font-size:14px}#navfind::placeholder{color:#d2dceb}
+#sidebar nav small button{background:none;color:inherit;font-size:13px;min-height:32px;justify-content:space-between;width:100%;padding:0}
+#sidebar nav small button:after{content:'−'}#sidebar nav small button[aria-expanded=false]:after{content:'+'}
+#worktabs{display:flex;overflow:auto;gap:8px;background:var(--panel);padding:8px 3%;border-bottom:1px solid var(--border)}
+#worktabs span{display:flex;align-items:center;white-space:nowrap;border-radius:10px;background:var(--bg);padding-left:12px;font-size:14px}
+#worktabs a{min-height:40px;display:flex;align-items:center;color:var(--muted)}
+#worktabs span:has([aria-current]){padding-right:12px;background:var(--soft)}#worktabs [aria-current]{color:var(--accent);font-weight:700}
+#worktabs button{background:none;min-height:40px;color:var(--muted);padding:0 12px}
+#route-list fieldset{margin:0;border-radius:14px;border:1px solid var(--border);padding:14px;display:grid;gap:8px}
+#route-list legend{color:var(--accent);font-weight:700}#route-list details[hidden]{display:none}
