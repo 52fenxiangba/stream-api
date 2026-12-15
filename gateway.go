@@ -175,6 +175,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 		if a.ID == "" || a.Off {
 			return nil
 		}
+		if e := cleanExpired(t); e != nil {
+			return e
+		}
 		return reserve(t, r, user)
 	})
 	if e == errMaintenance {
@@ -221,7 +224,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 			if e := put(t, k, read[int](t, k)+1); e != nil {
 				return e
 			}
-			if e := event(t, "usage:"+user.Name, fmt.Sprintf("%s · %d · %d ms", id, status, elapsed/1000)); e != nil {
+			if e := usageEvent(t, user, fmt.Sprintf("%s · %d · %d ms", id, status, elapsed/1000)); e != nil {
 				return e
 			}
 		}
@@ -239,4 +242,41 @@ func event(t *bolt.Tx, key, line string) error {
 	lines := read[[]string](t, key)
 	lines = append([]string{time.Now().In(zone).Format(time.DateTime) + " · " + line}, lines...)
 	return put(t, key, lines[:min(100, len(lines))])
+}
+
+func (u User) LogDays() int {
+	if !u.VIP() {
+		return 1
+	}
+	if u.Super || u.Admin {
+		return 30
+	}
+	return 7
+}
+func usageEvent(t *bolt.Tx, u User, s string) error {
+	key := "usage:" + u.Name + ":" + today()
+	return event(t, key, s)
+}
+func cleanExpired(t *bolt.Tx) error {
+	if read[string](t, "cleaned") == today() {
+		return nil
+	}
+	c := t.Bucket([]byte("site")).Cursor()
+	var stale []string
+	for k, _ := c.Seek([]byte("usage:")); strings.HasPrefix(string(k), "usage:"); k, _ = c.Next() {
+		parts := strings.Split(string(k), ":")
+		if len(parts) != 3 {
+			continue
+		}
+		user := read[User](t, "user:"+parts[1])
+		if parts[2] < time.Now().In(zone).AddDate(0, 0, 1-user.LogDays()).Format(time.DateOnly) {
+			stale = append(stale, string(k))
+		}
+	}
+	for _, k := range stale {
+		if e := t.Bucket([]byte("site")).Delete([]byte(k)); e != nil {
+			return e
+		}
+	}
+	return put(t, "cleaned", today())
 }

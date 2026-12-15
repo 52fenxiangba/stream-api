@@ -136,9 +136,12 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Plans = plans(t)
 	p.Me = current(t, r)
-	if p.Me.Name != "" {
+	if p.Me.Name != "" && p.Path == "/member" {
 		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
-		p.Usage = read[[]string](t, "usage:"+p.Me.Name)
+		for i := 0; i < p.Me.LogDays(); i++ {
+			d := time.Now().In(zone).AddDate(0, 0, -i).Format(time.DateOnly)
+			p.Usage = append(p.Usage, read[[]string](t, "usage:"+p.Me.Name+":"+d)...)
+		}
 	}
 	if p.Me.Admin && p.Path == "/admin" {
 		p.Audit = read[[]string](t, "audit")

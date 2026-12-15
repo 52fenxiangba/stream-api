@@ -26,6 +26,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Sponsors                      []string
 	Prev, Next, Income, Joins     int
 	Plans                         []Plan
 	Audit, Wallet, Usage, Finance []string
@@ -130,6 +131,9 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
+	if env("AUTO_RECONCILE") == "1" {
+		go pollPending()
+	}
 	log.Print(base)
 	log.Fatal((&http.Server{Addr: addr, Handler: routes(), ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}).ListenAndServe())
 }
@@ -150,6 +154,7 @@ func routes() http.Handler {
 	m.HandleFunc("GET /sitemap.xml", sitemap)
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /docs/{id}", page)
+	m.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) { jsonReply(w, 404, "接口不存在") })
 	m.HandleFunc("GET /v1/{id}", call)
 	m.HandleFunc("POST /v1/{id}", call)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

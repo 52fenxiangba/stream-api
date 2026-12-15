@@ -39,6 +39,14 @@ func orderPage(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Support = read[int](t, "support")
 	p.Income = read[int](t, "income:"+today())
 	p.Joins = read[int](t, "joins:"+today())
+	if p.Path == "/sponsor" {
+		for _, id := range read[[]string](t, "sponsors") {
+			o := read[Order](t, "order:"+id)
+			if o.Paid && o.Refund == "" {
+				p.Sponsors = append(p.Sponsors, o.Created[:min(10, len(o.Created))]+" · 匿名支持者 · ¥"+money(o.Amount))
+			}
+		}
+	}
 	if p.Me.Name == "" {
 		return
 	}
@@ -75,6 +83,10 @@ func orderPage(t *bolt.Tx, r *http.Request, p *Page) {
 }
 func recordPaid(t *bolt.Tx, o Order) error {
 	if o.Kind == "赞助" {
+		ids := append([]string{o.ID}, read[[]string](t, "sponsors")...)
+		if e := put(t, "sponsors", ids[:min(12, len(ids))]); e != nil {
+			return e
+		}
 		if e := put(t, "support", read[int](t, "support")+o.Amount); e != nil {
 			return e
 		}
@@ -161,3 +173,40 @@ func reconcile(r *http.Request) error {
 	return settle(o.Channel, o.ID, trade, amount)
 }
 func stamp() string { return time.Now().In(zone).Format(time.DateTime) }
+
+// pollPending only queries unsettled orders. It never initiates refunds.
+func pollPending() {
+	for range time.Tick(10 * time.Minute) {
+		var pending []Order
+		cutoff := time.Now().In(zone).Add(-24 * time.Hour).Format(time.DateTime)
+		if e := db.View(func(t *bolt.Tx) error {
+			c := t.Bucket([]byte("site")).Cursor()
+			for k, _ := c.Seek([]byte("all:" + cutoff)); strings.HasPrefix(string(k), "all:"); k, _ = c.Next() {
+				o := read[Order](t, "order:"+read[string](t, string(k)))
+				if !ready(o.Channel) || o.Paid && o.Refund != "退款待核对" || o.Channel == "epay" && (o.Paid || env("EPAY_API") == "") {
+					continue
+				}
+				pending = append(pending, o)
+			}
+			return nil
+		}); e != nil {
+			continue
+		}
+		for _, o := range pending {
+			time.Sleep(time.Second)
+			trade, amount, ok := remoteOrder(o, "check")
+			if !ok {
+				continue
+			}
+			var err error
+			if o.Refund != "" {
+				err = finishRefund(o.ID)
+			} else {
+				err = settle(o.Channel, o.ID, trade, amount)
+			}
+			if err != nil {
+				db.Update(func(t *bolt.Tx) error { return event(t, "audit", "自动核对异常 "+o.ID) })
+			}
+		}
+	}
+}
