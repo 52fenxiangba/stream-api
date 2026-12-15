@@ -1,0 +1,10 @@
+{{define "discover"}}<div class="discover"><div class="choices" aria-label="精选内容"><button aria-pressed="true">精品推荐</button><button aria-pressed="false">热门排行</button><button aria-pressed="false">专题精选</button></div>
+<div class="picklist">{{range .Picks}}<a href="/docs/{{.ID}}"><b>{{.Icon}}</b><span>{{.Name}}<small>{{.Group}} · {{.Access}}</small></span></a>{{end}}</div>
+<div class="picklist" hidden>{{range $i,$a:=.Hot}}<a href="/docs/{{.ID}}"><b>{{if eq $i 0}}01{{else if eq $i 1}}02{{else if eq $i 2}}03{{else}}04{{end}}</b><span>{{.Name}}<small>{{.Calls}} 次调用</small></span></a>{{end}}</div>
+<div class="picklist" hidden>{{range .Lessons}}<a href="/guide/{{.ID}}"><b>↗</b>{{.Title}}</a>{{end}}<a href="/guide"><b>＋</b>全部开发文档</a></div></div>{{end}}
+{{define "studio"}}<p>{{if .Portrait}}<img width="40" height="40" style="border-radius:50%;vertical-align:middle" alt="头像" src="{{.Portrait}}">{{else}}{{.Me.Avatar}}{{end}} {{.Me.Nick}}　{{.Me.Name}} · {{.Me.Expiry}}　<a href="/member">管理密钥与结算 ↗</a></p>
+<div class="studioStats"><article><small>近七日调用</small><h2>{{.Summary.Calls}} 次</h2>失败 {{.Summary.Failed}} 次</article><article><small>近七日消费</small><h2>¥{{money .Summary.Spent}}</h2>会员与次数包</article><article><small>近七日分成</small><h2>¥{{money .Summary.Earned}}</h2>可结算 ¥{{money .Earnings}}</article><article><small>已开放投稿</small><h2>{{len .Published}} 项</h2>累计投稿 {{len .Entries}} 项</article></div>
+<section class="docs"><article><h2>调用趋势</h2><div class="studioChart">{{range .Week}}<div>{{.Calls}}<i><b style="height:{{height .Calls $.CallMax}}"></b></i>{{.Day}}</div>{{end}}</div></article>
+<article><h2>消费趋势 · 分</h2><div class="studioChart expense">{{range .Week}}<div>{{.Spent}}<i><b style="height:{{height .Spent $.CostMax}}"></b></i>{{.Day}}</div>{{end}}</div></article></section>
+<p>按北京时间统计，自本版本启用时开始记录。消费按购买时间计算，未含充值和退款冻结。</p>
+{{if .Published}}<article><h2>我的在线接口</h2>{{range .Published}}<p><a href="/docs/{{.ID}}">{{.Name}} ↗</a> · {{.Calls}} 次 · 成功率 {{.Success}} · {{.Access}} · 分成 {{.Share}}%</p>{{end}}</article>{{end}}{{end}}

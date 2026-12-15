@@ -145,6 +145,9 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				return e
 			}
 			if share := cost * a.Share / 100; owner != "" && share > 0 {
+				if e := activity(t, owner, 0, 0, 0, share); e != nil {
+					return e
+				}
 				if e := put(t, "earn:"+owner, read[int](t, "earn:"+owner)+share); e != nil {
 					return e
 				}
@@ -179,7 +182,7 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		return put(t, "case:"+n+":"+v.ID, v)
 	}
-	if !u.Admin {
+	if !u.Admin && !(u.Role == "support" && (op == "message" || op == "resolve")) {
 		return bad
 	}
 	switch op {
@@ -190,6 +193,9 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 			return bad
 		}
 		if v.Amount > 0 {
+			if !u.Admin {
+				return bad
+			}
 			if !passwordOK(u, f("pass")) {
 				return fmt.Errorf("管理员密码错误")
 			}

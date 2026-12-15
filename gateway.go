@@ -157,6 +157,7 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	return put(t, k, v)
 }
 
+var errPaused = fmt.Errorf("接口暂时暂停，等待巡检恢复")
 var errMaintenance = fmt.Errorf("接口维护中")
 var errQuota = fmt.Errorf("调用额度已用尽")
 
@@ -180,6 +181,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 		if a.ID == "" || a.Off || missing(a) {
 			return nil
 		}
+		if paused(t, id) {
+			return errPaused
+		}
 		if e := cleanExpired(t); e != nil {
 			return e
 		}
@@ -188,6 +192,11 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		return reserve(t, r, user)
 	})
+	if e == errPaused {
+		w.Header().Set("Retry-After", "300")
+		jsonReply(w, 503, errPaused.Error())
+		return
+	}
 	if e == errMaintenance {
 		jsonReply(w, 503, "接口维护中")
 		return
@@ -245,6 +254,13 @@ func call(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if user.Name != "" {
+			fail := 0
+			if status != 200 {
+				fail = 1
+			}
+			if e := activity(t, user.Name, 1, fail, 0, 0); e != nil {
+				return e
+			}
 			k := "calls:" + user.Name
 			if e := put(t, k, read[int](t, k)+1); e != nil {
 				return e

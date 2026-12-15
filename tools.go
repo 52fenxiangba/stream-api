@@ -93,6 +93,7 @@ func init() {
 	catalog = append(catalog, extra...)
 	catalog = append(catalog, additions...)
 	catalog = append(catalog, utilities...)
+	catalog = append(catalog, toolbox...)
 	for i := range catalog {
 		a := &catalog[i]
 		switch a.ID {

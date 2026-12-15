@@ -9,7 +9,7 @@
 
 ## 数据源
 
-默认首页显示 112 项。未配置的 11 项在后台显示待配置，不进入默认目录或站点地图。
+默认首页显示 152 项。未配置的 11 项在后台显示待配置，不进入默认目录或站点地图。
 
 | 接口 | 开放条件 |
 |---|---|
@@ -67,7 +67,7 @@ ENABLE_REFUNDS=1 后管理员才可输入订单号及验证码发起全额退款
 | 外部查询 | 接口 ID | 示例 |
 |---|---|---|
 | [PyPI](https://docs.pypi.org/api/json/) | pypi | flask |
-| [Go 公共代理](https://proxy.golang.org/) | gomod | golang.org/x/text |
+| [Go 公共代理](https://proxy.golang.org/) | gomod | golang.org/x/text。可选 GOMOD_MIRROR=1 在连接失败或 5xx 时改查 [goproxy.cn](https://goproxy.cn/)，默认关闭。只提交公开模块路径。 |
 | [npm 周下载](https://github.com/npm/registry/blob/main/docs/download-counts.md) | downloads | vue |
 | [GitHub 仓库语言](https://docs.github.com/en/rest/repos/repos#list-repository-languages) | languages | golang/go |
 | [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | doi | 10.1038/nature12373 |
@@ -168,3 +168,87 @@ ENABLE_REFUNDS=1 后管理员才可输入订单号及验证码发起全额退款
 - /v1/factorial 阶乘计算
 - /v1/temperature 温度转换
 - /v1/aspect 宽高比约简
+
+## v1.4.0 功能设置
+
+### 邮箱与登录
+
+- 没有设置 SMTP_HOST 时保留原有图形验证码注册，关闭邮件验证与找回。启用时在服务进程的环境中设置 SMTP_HOST（纯主机名）、SMTP_USER、SMTP_PASS（服务授权码）和可选 SMTP_FROM（发件邮箱，默认使用 SMTP_USER）。使用 465 端口的隐式 TLS 和 SMTP PLAIN，保留证书校验。不要将授权码放进仓库或站点目录。开启后如投递失败，注册无法完成，先用测试邮箱走通。
+- 新用户注册须完成邮箱验证，老用户登录 /member 后凭当前密码和邮件验证码绑定一次。发送前需图形验证码，按服务端识别的 IP 每五分钟窗口限五次，单用途与邮箱发送间隔 60 秒。邮件验证码 6 位、5 分钟、最多 5 次尝试，按用途隔离，重启清空。反代环境请按前文配置可信代理。面向公网时同时配置邮件服务商发送限额。
+- /recover 仅用于已绑定的非管理账号。成功后所有旧登录和全部旧 API 密钥失效，请重新登录获取新密钥并更新使用方。管理员不能用邮箱直接重置。
+- /member 可上传不超过 400 KiB、400 万像素的 PNG 或 JPEG，居中裁剪为 96×96 PNG，也可用字符头像。昵称、简介用于个人空间，投稿仍公开账号名。
+
+### 受限后台
+
+主管理员在 /admin/staff 输入自己的密码、验证码，并为已有账号指定一个角色。更改角色使目标账号旧会话失效。工作人员使用 /admin/login 登录，撤销权限后使用普通登录。管理权限按独立页面和操作校验，授予角色不会附送会员等级。
+
+| 角色 | 页面 | 能力 |
+|---|---|---|
+| 监控员 | /admin/health | 查看接口运行状态、趋势和告警，不能修改巡检 |
+| 客服 | /admin/support | 回复非提现工单、发送站内消息 |
+| 审核员 | /admin/feedback | 审核评价及处理反馈，不可审核接口投稿 |
+
+### 巡检、首页和开发者控制台
+
+- 主管理员在服务监控勾选巡检对象，再选自动保护并保存。只有所选接口连续三次 5xx 后暂停用户调用，返回 HTTP 503，暂停期间不扣配额或次数。自动巡检不受此限制，成功返回 200 后恢复。4xx 不计入连续故障，也不解除故障。取消自动保护或移出巡检范围可手动解除。开启时会沿用已有失败计数，请先核对样例。原先手动停用、站点维护和缺少数据源仍单独生效。
+- 精品推荐优先采用后台勾选推荐的接口，最多四项。热门排行按累计调用排序，专题精选直达教程。目录星标后进入已收藏，可按搜索结果批量移入命名收藏夹。最近访问保留最近 24 个接口文档，可清除。数据仅保存在当前浏览器，按账号或访客分开，旧版无账号区分的星标在访客视图中保留。共享设备请清理站点数据。
+- /developer 显示个人近 7 天调用、失败数、购买会员与次数包消费、投稿分成及已发布接口。按北京时间自然日记录，自本版起累计，不回填历史。已发布接口显示全站累计数据。消费记录不含充值及退款冻结。
+- 每个详情页保留 cURL 示例，增加 PHP 7+（cURL）、Python 3.6+、Java 11+ 和 Go 示例。上传示例运行目录需有 image.png。按需替换 YOUR_KEY，付费调用会消耗次数。切勿把真实密钥提交到版本库。
+
+### 新增 40 个本地接口
+
+
+#### 文本整理
+
+- /v1/words 词频统计
+- /v1/sentences 中文分句
+- /v1/numberlines 文本加行号
+- /v1/duplicates 重复行查找
+- /v1/indent 清除公共缩进
+- /v1/acronyms 大写缩写提取
+- /v1/punct 去除标点
+- /v1/normalize 换行符标准化
+- /v1/wordwrap 定宽折行
+- /v1/charclass 字符分类统计
+
+#### 开发工具
+
+- /v1/jsonarray JSON数组统计
+- /v1/jsonmerge JSON对象合并
+- /v1/jsonsort JSON键排序
+- /v1/transpose 矩阵转置
+- /v1/csvhead CSV表头检查
+- /v1/urljoin 相对地址解析
+- /v1/querybuild 查询串生成
+- /v1/fileparts 文件名拆分
+- /v1/glob 路径通配匹配
+- /v1/httpstatus HTTP状态码
+
+#### 编码转换
+
+- /v1/base36 整数转36进制
+- /v1/unbase36 解析36进制
+- /v1/ascii85 Ascii85编码
+- /v1/unascii85 Ascii85解码
+- /v1/sha3 SHA3摘要
+- /v1/crc64 CRC64校验
+- /v1/utf16 UTF16码元
+- /v1/pathescape 路径段编码
+
+#### 日期工具
+
+- /v1/leap 闰年判断
+- /v1/weekend 周末判断
+- /v1/monthrange 月份起止日
+- /v1/weekrange 周起止日
+- /v1/rfcdate 时间转UTC
+- /v1/millis 毫秒时间戳
+
+#### 数学计算
+
+- /v1/lcm 最小公倍数
+- /v1/fibonacci 斐波那契数
+- /v1/choose 组合数
+- /v1/variance 总体方差
+- /v1/dot 向量点积
+- /v1/hypot 直角三角形斜边

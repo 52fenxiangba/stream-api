@@ -26,7 +26,7 @@ var additions = []API{
 	{ID: "isbn", Name: "图书 ISBN 校验", Group: "数据内容", Icon: "书", Desc: "检查 ISBN-10 或 ISBN-13 校验位，不验证图书是否实际出版。", Sample: "978-0-306-40615-7", Field: "书号 → isbn、valid"},
 	{ID: "rgb", Name: "颜色值转换", Group: "开发工具", Icon: "色", Desc: "在十六进制网页色值与 RGB 之间转换。", Sample: "#00897B", Field: "#RRGGBB 或 r,g,b → hex、rgb"},
 	{ID: "pypi", Name: "Python 包查询", Group: "开源软件", Icon: "Py", Desc: "从 PyPI 获取最新版本、Python 要求和项目链接。", Sample: "flask", Field: "包名 → name、version、requires_python、project_url"},
-	{ID: "gomod", Name: "Go 模块版本", Group: "开源软件", Icon: "Go", Desc: "查询 Go 公共代理收录的模块版本及发布时间。", Sample: "golang.org/x/text", Field: "小写模块路径 → Version、Time"},
+	{ID: "gomod", Name: "Go 模块版本", Group: "开源软件", Icon: "Go", Desc: "查询公开 Go 模块版本和发布时间。仅提交公开路径，站点可启用 goproxy.cn 备用查询。", Sample: "golang.org/x/text", Field: "小写模块路径 → Version、Time"},
 	{ID: "downloads", Name: "npm 周下载量", Group: "开源软件", Icon: "↓", Desc: "查询 npm 包最近一周的下载总量及统计区间。", Sample: "vue", Field: "无作用域的包名 → downloads、start、end"},
 	{ID: "languages", Name: "仓库语言构成", Group: "开源软件", Icon: "{}", Desc: "查询 GitHub 公开仓库中各编程语言的代码字节数。", Sample: "golang/go", Field: "作者/仓库名 → 语言与字节数"},
 	{ID: "doi", Name: "论文 DOI 查询", Group: "数据内容", Icon: "学", Desc: "按 DOI 获取 Crossref 登记的标题、出版方和原文地址。", Sample: "10.1038/nature12373", Field: "DOI → title、publisher、URL、published"},

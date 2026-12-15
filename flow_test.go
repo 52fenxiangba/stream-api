@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-func TestForms(t *testing.T) {
-	setup(t)
+func formClient(t *testing.T) func(string, url.Values, int) {
+	requests = map[string]int{}
+	mailCounts = map[string]int{}
 	store := captcha.NewMemoryStore(100, time.Minute*5)
 	captcha.SetCustomStore(store)
 	h := routes()
@@ -60,6 +61,12 @@ func TestForms(t *testing.T) {
 			t.Fatal("captcha replay")
 		}
 	}
+	return submit
+}
+func TestForms(t *testing.T) {
+	setup(t)
+	t.Setenv("SMTP_HOST", "")
+	submit := formClient(t)
 	pw := "example-password"
 	submit("/register", url.Values{"op": {"register"}, "name": {"streamuser"}, "pass": {pw}}, 303)
 	submit("/member", url.Values{"op": {"rotate"}}, 303)

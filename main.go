@@ -27,6 +27,8 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Studio
+	MailOn, Sent bool
 	Commerce
 	Ops
 	Community
@@ -96,6 +98,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		populate(t, r, &p)
 		communityPage(t, r, &p)
 		commercePage(t, &p)
+		studio(t, &p)
 		return nil
 	})
 
@@ -162,7 +165,7 @@ func main() {
 func routes() http.Handler {
 	m := http.NewServeMux()
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
-	for _, path := range []string{"/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
+	for _, path := range []string{"/recover", "/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
 	m.HandleFunc("GET /admin/health.json", healthJSON)

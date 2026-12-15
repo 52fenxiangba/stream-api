@@ -202,6 +202,9 @@ func source(a API, q string) (any, int) {
 				return "请输入小写 Go 模块路径", 400
 			}
 			endpoint = "https://proxy.golang.org/" + q + "/@latest"
+			if env("GOMOD_MIRROR") == "1" {
+				alternate = "https://goproxy.cn/" + q + "/@latest"
+			}
 			fields = []string{"Version", "Time"}
 		case "doi":
 			if !regexp.MustCompile("^10[.][0-9]{4,9}/[a-zA-Z0-9_():.-]{1,160}$").MatchString(q) {
@@ -246,6 +249,11 @@ func source(a API, q string) (any, int) {
 			for _, entry := range utilities {
 				if entry.ID == a.ID {
 					return utility(a.ID, q)
+				}
+			}
+			for _, entry := range toolbox {
+				if entry.ID == a.ID {
+					return toolboxResult(a.ID, q)
 				}
 			}
 			return tools(a.ID, q)

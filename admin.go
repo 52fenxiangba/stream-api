@@ -21,6 +21,7 @@ var adminMenu = []menuItem{
 	{"health", "服务监控", "", "M2 12h6l3-8 4 16 3-8h4"},
 	{"transfer", "批量导入导出", "", "M3 7h18l-5-5M21 17H3l5 5"},
 	{"appearance", "首页模板", "", "M3 3h18v18H3z M3 10h18M10 10v11"},
+	{"staff", "管理员权限", "人员权限", "M3 4h18v16H3z M8 12l3 3 5-6"},
 	{"users", "会员管理", "会员与财务", "M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4a4 4 0 0 1 0 7M21 21v-2a6 6 0 0 0-4-6"},
 	{"plans", "会员套餐", "", "M3 6l5 5 4-7 4 7 5-5-2 12H5z M6 21h12"},
 	{"promos", "促销与优惠码", "", "M3 4h18v16H3z M8 16l8-8"},
@@ -60,8 +61,16 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 	}
 	err := db.View(func(t *bolt.Tx) error {
 		p.Me = current(t, r)
-		if !p.Me.Admin {
+		if !p.Me.canSee(p.Tab) {
 			return nil
+		}
+		if !p.Me.Admin {
+			p.Menu = nil
+			for _, it := range adminMenu {
+				if it.ID == p.Tab {
+					p.Menu = append(p.Menu, it)
+				}
+			}
 		}
 		p.Site = settings(t)
 		adminCommunity(t, &p)
@@ -104,7 +113,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 			}
 			sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
 			p.Hot = p.Hot[:min(len(p.Hot), 6)]
-		case "users":
+		case "staff", "users":
 			p.Users = scan[User](t, "user:")
 			for i := range p.Users {
 				p.Users[i].Calls += read[int](t, "calls:"+p.Users[i].Name)
@@ -129,7 +138,11 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "后台暂不可用", 500)
 		return
 	}
-	if !p.Me.Admin {
+	if !p.Me.canSee(p.Tab) {
+		if p.Me.Staff() {
+			http.Error(w, "无此管理权限", 403)
+			return
+		}
 		http.Redirect(w, r, "/admin/login", 303)
 		return
 	}
@@ -143,6 +156,8 @@ func barHeight(calls, peak int) template.CSS {
 }
 func adminReturn(op string) string {
 	switch op {
+	case "role":
+		return "/admin/staff"
 	case "review":
 		return "/admin/submissions"
 	case "moderate":

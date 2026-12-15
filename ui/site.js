@@ -1,11 +1,30 @@
-const search=document.querySelector('#search'),filters=document.querySelectorAll('.filters button')
+const scope=document.body.dataset.user?'member:'+document.body.dataset.user+':':''
+const docID=document.body.dataset.doc
+function loadLocal(key,fallback){try{return JSON.parse(localStorage.getItem(scope+key))??fallback}catch{return fallback}}
+function saveLocal(key,value){try{localStorage.setItem(scope+key,JSON.stringify(value))}catch{}}
+let recent=loadLocal('recent',[])
+if(!Array.isArray(recent))recent=[]
+if(docID)saveLocal('recent',[docID,...recent.filter(id=>id!==docID)].slice(0,24))
+const search=document.querySelector('#search'),filters=document.querySelectorAll('.filters button:not(#forget)')
 if(search){
  const params=new URLSearchParams(location.search);let selected=params.get('group')||'全部';search.value=params.get('q')||'';const random=document.querySelector('#random')
+ const folder=document.querySelector('#folder'),folders=document.querySelector('#folders')
+ const groups=Object.assign(Object.create(null),loadLocal('groups',{}))
+ const rebuild=()=>{
+  folder.length=1
+  for(const name of new Set([...document.querySelectorAll('.star[aria-pressed=true]')].map(b=>groups[b.dataset.id]||'默认收藏')))folder.add(new Option(name,name))
+ }
+ let recentOrder=false
+ const forget=document.querySelector('#forget')
+ forget.onclick=()=>{recent=[];saveLocal('recent',recent);filter()}
  function filter(){
+ forget.hidden=selected!=='最近访问'||!recent.length
+ folders.hidden=selected!=='已收藏'
+
  let count=0
  for(const card of document.querySelectorAll('.card')){
  const tile=card.closest('.tile'),star=tile.querySelector('.star')
- const match=selected==='全部'||(selected==='免费'&&card.dataset.vip==='false'&&card.dataset.fee==='0'||selected==='按次付费'&&Number(card.dataset.fee)>0)||card.dataset.group===selected||(selected==='会员专享'&&card.dataset.vip==='true')||(selected==='已收藏'&&star.getAttribute('aria-pressed')==='true')
+ const match=selected==='全部'||(selected==='免费'&&card.dataset.vip==='false'&&card.dataset.fee==='0'||selected==='按次付费'&&Number(card.dataset.fee)>0)||card.dataset.group===selected||(selected==='会员专享'&&card.dataset.vip==='true')||(selected==='最近访问'&&recent.includes(star.dataset.id))||(selected==='已收藏'&&star.getAttribute('aria-pressed')==='true'&&(!folder.value||(groups[star.dataset.id]||'默认收藏')===folder.value))
  tile.hidden=!(match&&card.textContent.toLowerCase().includes(search.value.trim().toLowerCase()))
  if(!tile.hidden)count++
  }
@@ -16,21 +35,36 @@ if(search){
  if(selected==='全部')url.searchParams.delete('group');else url.searchParams.set('group',selected)
  if(search.value.trim())url.searchParams.set('q',search.value.trim());else url.searchParams.delete('q')
  history.replaceState(null,'',url)
+ if(selected==='最近访问')lib.append(...tiles.filter(t=>!t.hidden).sort((a,b)=>recent.indexOf(a.querySelector('.star').dataset.id)-recent.indexOf(b.querySelector('.star').dataset.id)))
+ else if(recentOrder)sortTiles()
+ recentOrder=selected==='最近访问'
  }
  filters.forEach(button=>button.onclick=()=>{selected=button.textContent;filters.forEach(b=>b.setAttribute('aria-pressed',b===button));filter()})
  search.oninput=filter
  const lib=document.querySelector('#library'),tiles=[...lib.children]
- document.querySelector('#sort').onchange=e=>{
+ const ordering=document.querySelector('#sort');ordering.onchange=sortTiles
+ function sortTiles(){
  const copy=tiles.slice()
- if(e.target.selectedIndex===1)copy.sort((a,b)=>b.dataset.calls-a.dataset.calls)
- if(e.target.selectedIndex===2)copy.sort((a,b)=>b.dataset.seq-a.dataset.seq)
+ if(ordering.selectedIndex===1)copy.sort((a,b)=>b.dataset.calls-a.dataset.calls)
+ if(ordering.selectedIndex===2)copy.sort((a,b)=>b.dataset.seq-a.dataset.seq)
  lib.append(...copy)
  }
  for(const b of lib.querySelectorAll('.star')){
- const key='star:'+b.dataset.id
+ const key=scope+'star:'+b.dataset.id
  function mark(on){b.setAttribute('aria-pressed',on);b.textContent=on?'★':'☆'}
  try{mark(localStorage.getItem(key)==='1')}catch{mark(false)}
- b.onclick=()=>{const on=b.textContent==='☆';mark(on);try{localStorage.setItem(key,on?'1':'0')}catch{}filter()}
+ b.onclick=()=>{const on=b.textContent==='☆';mark(on);try{localStorage.setItem(key,on?'1':'0')}catch{}const prev=folder.value;rebuild();folder.value=prev;if(folder.selectedIndex<0)folder.selectedIndex=0;filter()}
+ }
+ rebuild()
+ folder.onchange=filter
+ document.querySelector('#assign').onclick=()=>{
+ const visible=tiles.filter(t=>!t.hidden)
+ if(!visible.length){alert('请先收藏接口，或调整搜索条件');return}
+ const name=prompt('将当前显示的 '+visible.length+' 项移入哪个收藏夹？可以先通过搜索缩小范围。')
+ if(!name?.trim())return
+ const label=name.trim().slice(0,20)
+ for(const t of visible)groups[t.querySelector('.star').dataset.id]=label
+ saveLocal('groups',groups);rebuild();folder.value=label;filter()
  }
  random.onclick=()=>{
  const choices=tiles.filter(t=>!t.hidden)
@@ -68,4 +102,21 @@ const topics=document.querySelector('#categories')
 if(topics){
  document.addEventListener('click',e=>{if(!topics.contains(e.target))topics.open=false})
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&topics.open){topics.open=false;topics.querySelector('summary').focus()}})
+}
+
+const choices=document.querySelectorAll('.choices button')
+choices.forEach((button,index)=>button.onclick=()=>{
+ choices.forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+ document.querySelectorAll('.picklist').forEach((panel,i)=>panel.hidden=i!==index)
+})
+
+const mailForm=document.querySelector('#email form')
+if(mailForm){
+ const key='verify:'+location.pathname
+ mailForm.addEventListener('submit',()=>{try{sessionStorage.setItem(key,mailForm.elements.email.value)}catch{}})
+ if(new URLSearchParams(location.search).get('sent')==='1'){
+ try{const value=sessionStorage.getItem(key);sessionStorage.removeItem(key)
+ if(value)for(const el of document.querySelectorAll('input[name=email]'))el.value=value
+ }catch{}
+ }
 }

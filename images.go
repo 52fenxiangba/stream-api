@@ -67,6 +67,12 @@ func picture(id, q string, raw []byte) (any, int) {
 		} else if q != "png" {
 			return "格式应为 jpg 或 png", 400
 		}
+	case "portrait":
+		size := min(c.Width, c.Height)
+		x, y := (c.Width-size)/2, (c.Height-size)/2
+		d := image.NewRGBA(image.Rect(0, 0, 96, 96))
+		draw.BiLinear.Scale(d, d.Bounds(), im, image.Rect(x, y, x+size, y+size), draw.Src, nil)
+		im = d
 	case "resize":
 		if n < 1 || n > 2048 || n*c.Height/c.Width > 4096 {
 			return "目标尺寸超限", 400

@@ -65,6 +65,9 @@ func adminCommunity(t *bolt.Tx, p *Page) {
 			if v.State == "" {
 				v.State = "暂无样本"
 			}
+			if paused(t, a.ID) {
+				v.State = "自动暂停"
+			}
 			p.Health = append(p.Health, v)
 		}
 		sort.SliceStable(p.Health, func(i, j int) bool {
@@ -142,12 +145,12 @@ func healthJSON(w http.ResponseWriter, r *http.Request) {
 	p.Tab = "health"
 	db.View(func(t *bolt.Tx) error {
 		p.Me = current(t, r)
-		if p.Me.Admin {
+		if p.Me.canSee("health") {
 			adminCommunity(t, &p)
 		}
 		return nil
 	})
-	if !p.Me.Admin {
+	if !p.Me.canSee("health") {
 		jsonReply(w, 403, "需要管理员权限")
 		return
 	}

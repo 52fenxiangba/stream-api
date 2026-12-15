@@ -1,0 +1,230 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"crypto/tls"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"math/big"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/smtp"
+	"strings"
+	"sync"
+	"time"
+)
+
+func (u User) Staff() bool {
+	return u.Admin || u.Role == "support" || u.Role == "feedback" || u.Role == "health"
+}
+func (u User) canSee(tab string) bool { return u.Admin || u.Staff() && u.Role == tab }
+func (u User) Landing() string {
+	if u.Admin {
+		return "/admin"
+	}
+	if u.Staff() {
+		return "/admin/" + u.Role
+	}
+	return "/member"
+}
+func profileAction(t *bolt.Tx, u User, r *http.Request, op string) error {
+	f := r.PostFormValue
+	bad := fmt.Errorf("请核对账号、权限及资料")
+	switch op {
+	case "role":
+		if !u.Admin || !passwordOK(u, f("pass")) {
+			return bad
+		}
+		v := read[User](t, "user:"+strings.ToLower(f("id")))
+		if v.Name == "" || v.Admin || v.Disabled {
+			return bad
+		}
+		v.Role = f("role")
+		if v.Role != "" && !v.Staff() {
+			return bad
+		}
+		v.Revision = rand.Text()
+		return saveUser(t, v)
+	case "profile":
+		u.Nick = strings.TrimSpace(f("nick"))
+		u.Bio = strings.TrimSpace(f("bio"))
+		u.Avatar = strings.TrimSpace(f("avatar"))
+		if len([]rune(u.Nick)) > 24 || len([]rune(u.Bio)) > 160 || len([]rune(u.Avatar)) > 4 {
+			return bad
+		}
+	case "bind":
+		addr := address(f("email"))
+		if !mailOn() || u.Staff() || u.Email != "" || !passwordOK(u, f("pass")) || !verifyMail("bind:"+u.Name, addr, f("code")) {
+			return bad
+		}
+		if err := attachEmail(t, &u, addr); err != nil {
+			return err
+		}
+	default:
+		return bad
+	}
+	return saveUser(t, u)
+}
+func attachEmail(t *bolt.Tx, u *User, addr string) error {
+	if addr == "" || read[string](t, "email:"+addr) != "" {
+		return fmt.Errorf("邮箱不可用")
+	}
+	u.Email = addr
+	return put(t, "email:"+addr, u.Name)
+}
+func mailOn() bool { return env("SMTP_HOST") != "" }
+func address(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if len(s) > 254 || strings.ContainsAny(s, "\r\n<>") {
+		return ""
+	}
+	a, e := mail.ParseAddress(s)
+	if e != nil || a.Address != s {
+		return ""
+	}
+	return s
+}
+
+type mailPin struct {
+	Code  string
+	Until time.Time
+	Left  int
+}
+
+var pinMu sync.Mutex
+var pins = map[string]mailPin{}
+var sendPin = deliverPin
+
+func deliverPin(to, code string) error {
+	host, user, pass := env("SMTP_HOST"), env("SMTP_USER"), env("SMTP_PASS")
+	from := address(env("SMTP_FROM"))
+	if from == "" {
+		from = address(user)
+	}
+	if host == "" || user == "" || pass == "" || from == "" {
+		return fmt.Errorf("邮件配置不完整")
+	}
+	conn, e := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", net.JoinHostPort(host, "465"), &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	if e != nil {
+		return e
+	}
+	defer conn.Close()
+	if e = conn.SetDeadline(time.Now().Add(8 * time.Second)); e != nil {
+		return e
+	}
+	c, e := smtp.NewClient(conn, host)
+	if e != nil {
+		return e
+	}
+	defer c.Close()
+	if e = c.Auth(smtp.PlainAuth("", user, pass, host)); e != nil {
+		return e
+	}
+	if e = c.Mail(from); e != nil {
+		return e
+	}
+	if e = c.Rcpt(to); e != nil {
+		return e
+	}
+	w, e := c.Data()
+	if e != nil {
+		return e
+	}
+	if _, e = fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: Stream API verification\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n溪流 API 验证码 %s，5 分钟内有效。请勿转发。如非本人操作，请忽略。\r\n", from, to, code); e != nil {
+		return e
+	}
+	return w.Close()
+}
+func requestMail(purpose, addr string) error {
+	if !mailOn() || addr == "" {
+		return fmt.Errorf("请检查邮箱或邮件服务配置")
+	}
+	now := time.Now()
+	key := purpose + "|" + addr
+	pinMu.Lock()
+	for k, p := range pins {
+		if !p.Until.After(now) {
+			delete(pins, k)
+		}
+	}
+	if len(pins) >= 5000 || pins[key].Until.After(now.Add(4*time.Minute)) {
+		pinMu.Unlock()
+		return fmt.Errorf("请稍后再发送验证码")
+	}
+	x, e := rand.Int(rand.Reader, big.NewInt(1000000))
+	if e != nil {
+		pinMu.Unlock()
+		return e
+	}
+	code := fmt.Sprintf("%06d", x)
+	pins[key] = mailPin{code, now.Add(5 * time.Minute), 5}
+	pinMu.Unlock()
+	if e = sendPin(addr, code); e != nil {
+		pinMu.Lock()
+		if pins[key].Code == code {
+			delete(pins, key)
+		}
+		pinMu.Unlock()
+		return fmt.Errorf("验证码投递失败，请检查 SMTP 配置")
+	}
+	return nil
+}
+func verifyMail(purpose, addr, code string) bool {
+	pinMu.Lock()
+	defer pinMu.Unlock()
+	key := purpose + "|" + addr
+	p := pins[key]
+	if !p.Until.After(time.Now()) || p.Left <= 0 {
+		return false
+	}
+	ok := subtle.ConstantTimeCompare([]byte(p.Code), []byte(code)) == 1
+	p.Left--
+	if ok || p.Left <= 0 {
+		delete(pins, key)
+	} else {
+		pins[key] = p
+	}
+	return ok
+}
+func recoverPassword(t *bolt.Tx, addr, code, pass string) error {
+	bad := fmt.Errorf("请检查验证码、已绑定邮箱及密码，管理账号不支持邮箱重置")
+	if !mailOn() || addr == "" || len(pass) < 10 || len(pass) > 128 || !verifyMail("recover", addr, code) {
+		return bad
+	}
+	name := read[string](t, "email:"+addr)
+	v := read[User](t, "user:"+name)
+	if v.Name == "" || v.Staff() || v.Disabled || v.Email != addr {
+		return bad
+	}
+	for _, k := range append(v.Keys, v.Key) {
+		if e := t.Bucket([]byte("site")).Delete([]byte("key:" + k)); e != nil {
+			return e
+		}
+	}
+	v.Salt = rand.Text()
+	v.Hash = hash(pass, v.Salt)
+	v.Revision = rand.Text()
+	v.Key = rand.Text()
+	v.Keys = nil
+	if e := event(t, "audit", "邮箱重置密码并更换密钥 · "+name); e != nil {
+		return e
+	}
+	return saveUser(t, v)
+}
+
+var mailWindow int64
+var mailCounts = map[string]int{}
+
+func mailLimit(ip string) bool {
+	pinMu.Lock()
+	defer pinMu.Unlock()
+	now := time.Now().Unix() / 300
+	if mailWindow != now {
+		clear(mailCounts)
+		mailWindow = now
+	}
+	mailCounts[ip]++
+	return mailCounts[ip] <= 5
+}

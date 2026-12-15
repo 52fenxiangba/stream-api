@@ -89,6 +89,11 @@ func redeem(t *bolt.Tx, u User, s string) error {
 	return saveUser(t, u)
 }
 func ledger(t *bolt.Tx, u User, reason string, delta int) error {
+	if delta < 0 && strings.HasPrefix(reason, "购买 ") {
+		if e := activity(t, u.Name, 0, 0, -delta, 0); e != nil {
+			return e
+		}
+	}
 	line := fmt.Sprintf("%s · %s · %+d 分 · 余额 %d 分", u.Name, reason, delta, u.Balance)
 	if e := recordFinance(t, line); e != nil {
 		return e

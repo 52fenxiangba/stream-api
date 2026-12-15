@@ -178,7 +178,7 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		return put(t, "response:"+key, Response{key, u.Name, id, text, "待审核", stamp(), score})
 	}
-	if !u.Admin {
+	if !u.Admin && !(u.Role == "feedback" && op == "moderate") {
 		return invalid
 	}
 	switch op {

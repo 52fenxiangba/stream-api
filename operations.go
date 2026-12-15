@@ -34,6 +34,7 @@ type Ops struct {
 func opsPage(t *bolt.Tx, p *Page) {
 	switch p.Tab {
 	case "health":
+		p.AutoPause = read[bool](t, "autoPause")
 		p.Probes = read[[]string](t, "probes")
 		for _, a := range definitions(t) {
 			if canProbe(a) {
@@ -91,6 +92,9 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 				return fmt.Errorf("无法巡检 %s", id)
 			}
 			delete(valid, id)
+		}
+		if e := put(t, "autoPause", f("autoPause") == "1" && len(ids) > 0); e != nil {
+			return e
 		}
 		return put(t, "probes", ids)
 	}

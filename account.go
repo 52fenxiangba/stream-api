@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/dchest/captcha"
 	bolt "go.etcd.io/bbolt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,12 +19,13 @@ import (
 )
 
 type User struct {
-	Keys                  []string
-	Super                 bool
-	Name, Salt, Hash, Key string
-	Admin, Disabled       bool
-	Balance, Calls        int
-	Until                 int64
+	Nick, Bio, Avatar, Email, Role, Revision string
+	Keys                                     []string
+	Super                                    bool
+	Name, Salt, Hash, Key                    string
+	Admin, Disabled                          bool
+	Balance, Calls                           int
+	Until                                    int64
 }
 
 func (u User) VIP() bool { return u.Admin || u.Until > time.Now().Unix() }
@@ -88,7 +90,9 @@ func cookie(r *http.Request) string {
 	return c.Value
 }
 func current(t *bolt.Tx, r *http.Request) User {
-	name, _ := strings.CutPrefix(lookup(cookie(r), false), "session:")
+	session, _ := strings.CutPrefix(lookup(cookie(r), false), "session:")
+	name, rev, _ := strings.Cut(session, ":")
+	usingKey := r.Header.Get("X-API-Key") != "" && strings.HasPrefix(r.URL.Path, "/v1/")
 	if k := r.Header.Get("X-API-Key"); k != "" && strings.HasPrefix(r.URL.Path, "/v1/") {
 		name = read[string](t, "key:"+k)
 	}
@@ -96,7 +100,7 @@ func current(t *bolt.Tx, r *http.Request) User {
 	if k := r.Header.Get("X-API-Key"); k != "" && strings.HasPrefix(r.URL.Path, "/v1/") && !u.Allows(k) {
 		return User{}
 	}
-	if u.Disabled {
+	if u.Disabled || !usingKey && u.Revision != rev {
 		return User{}
 	}
 	return u
@@ -134,6 +138,8 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 	return out
 }
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
+	p.MailOn = mailOn()
+	p.Sent = r.URL.Query().Get("sent") == "1"
 	p.Plans = plans(t)
 	p.Me = current(t, r)
 	if p.Me.Name != "" && p.Path == "/member" {
@@ -152,6 +158,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Desc = "了解接口鉴权、请求格式、文件上传、用量限制与错误码。"
 	case "/plans":
 		p.Title = "会员套餐"
+	case "/recover":
+		p.Title = "找回密码"
+		challenge(p)
 	case "/login":
 		p.Title = "登录"
 	case "/register":
@@ -204,6 +213,47 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	var u User
 	db.View(func(t *bolt.Tx) error { u = current(t, r); return nil })
+	if op == "sendmail" {
+		target := "/register"
+		purpose := f("purpose")
+		switch purpose {
+		case "register":
+		case "recover":
+			target = "/recover"
+		case "bind":
+			if u.Name == "" || u.Email != "" || u.Staff() {
+				bad("无法绑定")
+				return
+			}
+			purpose += ":" + u.Name
+			target = "/member"
+		default:
+			bad("用途错误")
+			return
+		}
+		if !mailLimit(remoteIP(r)) {
+			bad("发送过于频繁，请稍后再试")
+			return
+		}
+		if e := requestMail(purpose, address(f("email"))); e != nil {
+			bad(e.Error())
+			return
+		}
+		query := url.Values{"sent": {"1"}}
+		if purpose == "register" && f("ref") != "" && len(f("ref")) <= 30 {
+			query.Set("ref", f("ref"))
+		}
+		goTo(target + "?" + query.Encode() + "#email")
+		return
+	}
+	if op == "recover" {
+		if e := db.Update(func(t *bolt.Tx) error { return recoverPassword(t, address(f("email")), f("code"), f("pass")) }); e != nil {
+			bad(e.Error())
+			return
+		}
+		goTo("/login")
+		return
+	}
 	if op == "login" || op == "register" || op == "admin-login" {
 		name, pass := strings.ToLower(f("name")), f("pass")
 		if !regexp.MustCompile("^[a-z0-9_]{3,32}$").MatchString(name) || len(pass) < 10 || len(pass) > 128 {
@@ -215,10 +265,20 @@ func action(w http.ResponseWriter, r *http.Request) {
 				bad("用户名不可用")
 				return
 			}
+			addr := address(f("email"))
+			if mailOn() && (addr == "" || !verifyMail("register", addr, f("code"))) {
+				bad("邮箱验证码错误或过期")
+				return
+			}
 			u = newUser(name, pass, false)
 			if db.Update(func(t *bolt.Tx) error {
 				if read[User](t, "user:"+name).Name != "" {
 					return fmt.Errorf("duplicate")
+				}
+				if mailOn() {
+					if e := attachEmail(t, &u, addr); e != nil {
+						return e
+					}
 				}
 				if e := put(t, "joins:"+today(), read[int](t, "joins:"+today())+1); e != nil {
 					return e
@@ -228,12 +288,12 @@ func action(w http.ResponseWriter, r *http.Request) {
 				}
 				return saveUser(t, u)
 			}) != nil {
-				bad("注册失败，请检查用户名和邀请码")
+				bad("注册失败，请检查用户名、邮箱和邀请码")
 				return
 			}
 		} else {
 			db.View(func(t *bolt.Tx) error { u = read[User](t, "user:"+name); return nil })
-			if subtle.ConstantTimeCompare([]byte(hash(pass, u.Salt)), []byte(u.Hash)) != 1 || u.Disabled || u.Admin != (op == "admin-login") {
+			if subtle.ConstantTimeCompare([]byte(hash(pass, u.Salt)), []byte(u.Hash)) != 1 || u.Disabled || u.Staff() != (op == "admin-login") {
 				bad("账号、密码或登录入口错误")
 				return
 			}
@@ -242,18 +302,14 @@ func action(w http.ResponseWriter, r *http.Request) {
 			bad("无法保存登录记录")
 			return
 		}
-		sid := issue("session:"+name, 43200)
+		sid := issue("session:"+name+":"+u.Revision, 43200)
 		if sid == "" {
 			bad("服务繁忙")
 			return
 		}
 		lookup(cookie(r), true)
 		http.SetCookie(w, &http.Cookie{Name: "stream", Value: sid, Path: "/", Secure: strings.HasPrefix(base, "https://"), HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 43200})
-		if u.Admin {
-			goTo("/admin")
-		} else {
-			goTo("/member")
-		}
+		goTo(u.Landing())
 		return
 	}
 	if u.Name == "" {
@@ -314,6 +370,27 @@ func action(w http.ResponseWriter, r *http.Request) {
 		checkout(w, r, u)
 		return
 	}
+	var portrait string
+	if op == "profile" && r.MultipartForm != nil && u.Name != "" {
+		file, _, err := r.FormFile("portrait")
+		if err == nil {
+			defer file.Close()
+			raw, e := io.ReadAll(io.LimitReader(file, (400<<10)+1))
+			if e != nil || len(raw) > 400<<10 {
+				bad("头像不能超过 400 KiB")
+				return
+			}
+			v, status := picture("portrait", "", raw)
+			if status != 200 {
+				bad(fmt.Sprint(v))
+				return
+			}
+			portrait = v.(string)
+		} else if err != http.ErrMissingFile {
+			bad("读取头像失败")
+			return
+		}
+	}
 	var codes []string
 	e := db.Update(func(t *bolt.Tx) error {
 		u = current(t, r)
@@ -325,6 +402,13 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "role", "profile", "bind":
+			if op == "profile" && (portrait != "" || f("remove") == "1") {
+				if e := put(t, "avatar:"+u.Name, portrait); e != nil {
+					return e
+				}
+			}
+			return profileAction(t, u, r, op)
 		case "probes", "seo":
 			if !u.Admin {
 				return invalid
@@ -363,6 +447,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return invalid
 			}
 			v.Disabled = !v.Disabled
+			v.Revision = rand.Text()
 			return saveUser(t, v)
 		case "api", "new", "plan", "cards", "adjust", "settings":
 			return manage(t, r, op, &codes)
@@ -403,7 +488,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, strings.Join(codes, "\n"))
 		return
 	}
-	if u.Admin {
+	if u.Staff() {
 		goTo(adminReturn(op))
 	} else {
 		goTo("/member")
