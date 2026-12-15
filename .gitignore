@@ -1,0 +1,8 @@
+*.db*
+*.exe
+*.pem
+*.key
+.env*
+tmp/
+dist/
+*.log

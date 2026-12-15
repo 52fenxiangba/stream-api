@@ -1,0 +1,17 @@
+package main
+
+import "testing"
+
+func TestCatalog(t *testing.T) {
+	for _, a := range catalog {
+		if a.ID == "rate" {
+			continue
+		}
+		if _, s := run(a.ID, a.Sample); s != 200 {
+			t.Error(a.ID)
+		}
+	}
+	if _, s := run("batch", "101"); s != 400 {
+		t.Fatal(s)
+	}
+}
