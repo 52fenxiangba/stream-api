@@ -220,6 +220,8 @@ func siteMux() *http.ServeMux {
 	for _, file := range []string{"site.css", "site.js", "river.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js"} {
 		m.Handle("GET /ui/"+file, http.FileServerFS(files))
 	}
+	m.HandleFunc("GET /llms.txt", geoDocs)
+	m.HandleFunc("GET /reference/{id}", geoDocs)
 	m.HandleFunc("GET /robots.txt", robots)
 	m.HandleFunc("GET /sitemap.xml", sitemap)
 	m.HandleFunc("GET /{$}", page)

@@ -1,0 +1,77 @@
+package main
+
+import (
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"strings"
+)
+
+// Public reading views use the same visibility rules as the sitemap.
+func geoDocs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex")
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	id := r.PathValue("id")
+	if id == "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	var out strings.Builder
+	err := db.View(func(t *bolt.Tx) error {
+		site := settings(t)
+		if id == "" {
+			fmt.Fprintf(&out, "# %s\n\n> %s\n\n## 开发资料\n\n- [鉴权、请求格式和错误处理](%s/guide)\n- [OpenAPI](%s/openapi.json)\n- [接口参数与示例](%s/apis.md)\n", site.Name, site.Desc, base, base, base)
+			for _, v := range published(t, false) {
+				fmt.Fprintf(&out, "- [%s](%s/posts/%s) · %s\n", v.Title, base, v.Slug, v.Summary)
+			}
+			out.WriteString("\n## 接口文档\n\n")
+		}
+		for _, a := range definitions(t) {
+			if a.NoIndex || a.closed() || missing(a) {
+				continue
+			}
+			if id == "" {
+				fmt.Fprintf(&out, "- [%s](%s/reference/%s) · %s · %s\n", a.Name, base, a.ID, a.Access(), a.Desc)
+				if l := findTutorial(a.ID); l.ID != "" {
+					fmt.Fprintf(&out, "- [%s](%s/guide/%s)\n", l.Title, base, a.ID)
+				}
+				continue
+			}
+			if a.ID != id {
+				continue
+			}
+			fmt.Fprintf(&out, "# %s\n\n%s\n\n- 分类：%s\n- 访问条件：%s\n- 请求地址：%s/v1/%s\n- 参数 q：%s\n", a.Name, a.Desc, a.Group, a.Access(), base, a.ID, a.Field)
+			if a.Upload {
+				out.WriteString("- 使用 POST multipart/form-data，file 为 JPEG 或 PNG 文件。\n")
+			} else {
+				out.WriteString("- 使用 GET 查询参数或 POST JSON，q 最多 4096 字节。\n")
+			}
+			if a.VIP || a.SuperOnly || a.Fee > 0 {
+				out.WriteString("- 在请求头 X-API-Key 中传入个人密钥。\n")
+			}
+			if a.Fee > 0 {
+				out.WriteString("- 另需请求头 X-Use-Pack: 1，成功后扣除次数。\n")
+			}
+			if a.Answer != "" {
+				fmt.Fprintf(&out, "\n## 简答\n\n%s\n", a.Answer)
+			}
+			if a.UseCase != "" {
+				fmt.Fprintf(&out, "\n## 适用场景与限制\n\n%s\n", a.UseCase)
+			}
+			if a.Sample != "" && a.ID != "title" && a.ID != "favicon" && a.ID != "dns" && a.ID != "ssl" {
+				fmt.Fprintf(&out, "\n## q 示例\n\n    %s\n", strings.ReplaceAll(a.Sample, "\n", "\n    "))
+			}
+			fmt.Fprintf(&out, "\n## 如何判断调用成功？\n\n检查 HTTP 状态码和 JSON 的 code。成功时读取 data，失败时查看 data 中的错误说明。\n\n[原文与在线调试](%s/docs/%s) · [接入指南](%s/guide)\n", base, a.ID, base)
+			break
+		}
+		return nil
+	})
+	if err != nil {
+		http.Error(w, "暂时无法读取文档", 503)
+		return
+	}
+	if out.Len() == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	fmt.Fprint(w, out.String())
+}

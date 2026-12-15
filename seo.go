@@ -13,6 +13,7 @@ type Crumb struct {
 	URL      string `json:"item"`
 }
 type SearchData struct {
+	GeoCount, GeoCustom                 int
 	MetaKeywords                        string
 	Trail                               []Crumb
 	ReadNext                            []Post

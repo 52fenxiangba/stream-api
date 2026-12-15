@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	Answer, UseCase                           string `json:",omitempty"`
 	Routing                                   Routing
 	Starts, Ends                              string
 	Fee, Share                                int

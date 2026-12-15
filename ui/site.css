@@ -218,3 +218,20 @@ body[data-tone=dark] #library .card b{background:var(--wash);color:var(--accent)
 #suggestions a:hover{outline:2px solid var(--accent)}
 #traces li button{width:auto;margin:0}
 div.dock a{flex:1;min-width:0}
+.startlinks,.crumbs{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;font-size:14px}
+.startlinks{margin-top:18px;position:relative;justify-content:center}
+.startlinks a,.crumbs a,.api-path a,.fixes a{color:var(--accent);font-weight:600}
+.startlinks a:hover,.api-path a:hover,.crumbs a:hover{text-decoration:underline}
+.crumbs{color:var(--secondary);gap:8px;margin:22px 0}
+.api-intro{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px;border-block:1px solid var(--line);padding:26px 0;margin-bottom:22px;overflow-wrap:anywhere}
+.api-intro h1{margin:0;font-size:clamp(26px,4vw,38px);letter-spacing:-.035em}
+.api-intro p{margin:10px 0 0;max-width:48em;line-height:1.85}
+.api-path{display:grid;gap:6px;border-left:3px solid var(--accent);padding:4px 24px;font-size:14px}
+.api-path code{font-size:18px;color:var(--accent);word-break:break-all}
+.fixes{display:grid;grid-template-columns:auto 1fr;gap:12px 20px}
+.fixes dt{font:600 14px/1.8 monospace;color:var(--accent)}
+.fixes dd{margin:0}
+.reading{padding:clamp(18px,4vw,48px)}
+.reading h2{margin-top:1.8em;font-size:1.35em}
+.reading h1+p{border-bottom:1px solid var(--line);padding-bottom:22px;color:var(--secondary);line-height:1.9}
+@media(max-width:680px){.api-intro{grid-template-columns:1fr;gap:16px;padding:18px 0}.api-path{padding:2px 12px}.startlinks{gap:8px 14px;font-size:13px}.fixes{gap:10px}.crumbs{font-size:13px}}

@@ -191,6 +191,14 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Slots = append(p.Slots, a)
 		}
 	case "spiders":
+		for _, a := range definitions(t) {
+			if !a.closed() && !missing(a) && !a.NoIndex {
+				p.GeoCount++
+				if a.Answer != "" {
+					p.GeoCustom++
+				}
+			}
+		}
 		p.Scanning = scanActive.Load()
 		p.Report = read[SEOReport](t, "seo-report")
 		for _, v := range searchAdmin(t).Index {

@@ -107,6 +107,11 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 			if len([]rune(f("seo"))) > 60 || len([]rune(f("seodesc"))) > 200 || len([]rune(f("keywords"))) > 120 {
 				return fmt.Errorf("请缩短标题、描述或关键词")
 			}
+			if len([]rune(f("answertext"))) > 240 || len([]rune(f("usecase"))) > 240 {
+				return fmt.Errorf("简答和应用场景各限 240 字")
+			}
+			items[i].Answer = strings.TrimSpace(f("answertext"))
+			items[i].UseCase = strings.TrimSpace(f("usecase"))
 			items[i].SEODesc = strings.TrimSpace(f("seodesc"))
 			items[i].SEO = strings.TrimSpace(f("seo"))
 			items[i].Keywords = strings.TrimSpace(f("keywords"))
