@@ -1,0 +1,252 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"golang.org/x/net/html"
+	"golang.org/x/sync/singleflight"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+type result struct {
+	Data    any
+	Status  int
+	Expires time.Time
+}
+
+var cache = map[string]result{}
+var cacheLock sync.Mutex
+var flight singleflight.Group
+
+func cached(a API, q string, load func() (any, int)) (any, int) {
+	if a.TTL <= 0 {
+		return load()
+	}
+	key := strings.Join([]string{a.ID, a.Endpoint, a.Param, a.FieldPath, fmt.Sprint(a.TTL), q}, "\x00")
+	v, _, _ := flight.Do(key, func() (any, error) {
+		cacheLock.Lock()
+		x, ok := cache[key]
+		cacheLock.Unlock()
+		if ok && time.Now().Before(x.Expires) {
+			return x, nil
+		}
+		d, s := load()
+		x = result{d, s, time.Now().Add(time.Duration(a.TTL) * time.Second)}
+		if s == 200 {
+			if b, e := json.Marshal(d); e == nil && len(b) < 65536 {
+				cacheLock.Lock()
+				if len(cache) >= 512 {
+					for k := range cache {
+						delete(cache, k)
+						break
+					}
+				}
+				cache[key] = x
+				cacheLock.Unlock()
+			}
+		}
+		return x, nil
+	})
+	x := v.(result)
+	return x.Data, x.Status
+}
+func trusted(list, name string) bool {
+	for _, v := range strings.Split(env(list), ",") {
+		if name != "" && strings.TrimSpace(v) == name {
+			return true
+		}
+	}
+	return false
+}
+func endpointOK(s string) bool {
+	u, e := url.Parse(s)
+	return e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && trusted("ALLOWED_ENDPOINTS", s)
+}
+func missing(a API) bool {
+	if a.Endpoint != "" {
+		return !endpointOK(a.Endpoint)
+	}
+	switch a.ID {
+	case "weather", "forecast", "air":
+		return env("METEO_KEY") == ""
+	case "geo", "phone", "icp", "oil":
+		return true
+	case "title", "favicon", "ssl", "dns":
+		return env("SITE_DOMAINS") == ""
+	}
+	return false
+}
+
+var domainRE = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+
+func siteData(id, q string) (any, int) {
+	if !domainRE.MatchString(q) || !trusted("SITE_DOMAINS", q) {
+		return "仅支持站长已授权的域名", 400
+	}
+	if id == "dns" {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		ips, e := net.DefaultResolver.LookupHost(ctx, q)
+		if e != nil {
+			return "域名解析失败", 502
+		}
+		alias, _ := net.DefaultResolver.LookupCNAME(ctx, q)
+		return map[string]any{"addresses": ips, "canonical": alias}, 200
+	}
+	res, e := client.Get("https://" + q + "/")
+	if e != nil {
+		return "HTTPS 请求失败", 502
+	}
+	defer res.Body.Close()
+	if id == "ssl" {
+		if res.TLS == nil || len(res.TLS.PeerCertificates) == 0 {
+			return "缺少证书", 502
+		}
+		c := res.TLS.PeerCertificates[0]
+		return map[string]any{"issuer": c.Issuer.String(), "until": c.NotAfter, "from": c.NotBefore}, 200
+	}
+	tok := html.NewTokenizer(io.LimitReader(res.Body, 512<<10))
+	title, desc, icon := "", "", "/favicon.ico"
+	for {
+		tt := tok.Next()
+		if tt == html.ErrorToken {
+			break
+		}
+		t := tok.Token()
+		if tt == html.EndTagToken && t.Data == "head" {
+			break
+		}
+		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		if t.Data == "title" && tok.Next() == html.TextToken {
+			title = string(tok.Text())
+		}
+		m := map[string]string{}
+		for _, attr := range t.Attr {
+			m[attr.Key] = attr.Val
+		}
+		if t.Data == "meta" && strings.EqualFold(m["name"], "description") {
+			desc = m["content"]
+		}
+		if t.Data == "link" && strings.Contains(m["rel"], "icon") {
+			icon = m["href"]
+		}
+	}
+	if id == "favicon" {
+		if u, e := res.Request.URL.Parse(icon); e == nil && u.Scheme == "https" {
+			return u.String(), 200
+		}
+		return "未找到 HTTPS 图标", 404
+	}
+	return map[string]string{"title": title, "description": desc}, 200
+}
+func source(a API, q string) (any, int) {
+	if missing(a) {
+		return "本站尚未配置该数据源", 503
+	}
+	var endpoint string
+	var fields []string
+	custom := a.Endpoint != ""
+	if custom {
+		endpoint = a.Endpoint + "?" + url.Values{a.Param: {q}}.Encode()
+	} else {
+		switch a.ID {
+		case "ssl", "title", "favicon", "dns":
+			return siteData(a.ID, q)
+		case "whois":
+			if !domainRE.MatchString(q) || strings.Count(q, ".") != 1 || !(strings.HasSuffix(q, ".com") || strings.HasSuffix(q, ".net")) {
+				return "仅支持 .com 和 .net 二级域名", 400
+			}
+			endpoint = "https://rdap.verisign.com/" + strings.Split(q, ".")[1] + "/v1/domain/" + q
+			fields = []string{"ldhName", "events", "status"}
+		case "release":
+			if !regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`).MatchString(q) {
+				return "仓库格式错误", 400
+			}
+			endpoint = "https://api.github.com/repos/" + q + "/releases/latest"
+			fields = []string{"tag_name", "html_url", "published_at"}
+		case "exchange":
+			q = strings.ToUpper(q)
+			if !regexp.MustCompile(`^[A-Z]{3}/[A-Z]{3}$`).MatchString(q) {
+				return "请填写 USD/EUR 形式的货币对", 400
+			}
+			endpoint = "https://api.frankfurter.dev/v2/rate/" + q
+		case "history":
+			d, e := time.Parse("2006-01-02", "2000-"+q)
+			if e != nil {
+				return "请填写 MM-DD", 400
+			}
+			endpoint = "https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/" + d.Format("01/02")
+			fields = []string{"selected"}
+		case "weather", "forecast", "air":
+			parts := strings.Split(q, ",")
+			if len(parts) != 2 || !regexp.MustCompile(`^-?[0-9]{1,3}(\.[0-9]+)?,-?[0-9]{1,3}(\.[0-9]+)?$`).MatchString(q) {
+				return "请填写纬度,经度", 400
+			}
+			endpoint = "https://customer-api.open-meteo.com/v1/forecast?timezone=auto&current=temperature_2m,relative_humidity_2m,wind_speed_10m"
+			if a.ID == "forecast" {
+				endpoint = "https://customer-api.open-meteo.com/v1/forecast?timezone=auto&forecast_days=7&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+			}
+			if a.ID == "air" {
+				endpoint = "https://customer-air-quality-api.open-meteo.com/v1/air-quality?current=pm2_5,pm10,us_aqi"
+			}
+			endpoint += "&latitude=" + parts[0] + "&longitude=" + parts[1] + "&apikey=" + url.QueryEscape(env("METEO_KEY"))
+		default:
+			return tools(a.ID, q)
+		}
+	}
+	req, e := http.NewRequest("GET", endpoint, nil)
+	if e != nil {
+		return "数据源配置错误", 503
+	}
+	req.Header.Set("User-Agent", "StreamAPI/1.0 ("+base+")")
+	if custom {
+		if k := env("UPSTREAM_" + strings.ToUpper(a.ID)); k != "" {
+			req.Header.Set("Authorization", "Bearer "+k)
+		}
+	}
+	res, e := client.Do(req)
+	if e != nil {
+		return "上游连接失败", 502
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 404 {
+		return "未找到数据", 404
+	}
+	if res.StatusCode == 429 {
+		return "上游配额已用尽", 503
+	}
+	var v any
+	decoder := json.NewDecoder(io.LimitReader(res.Body, 2<<20))
+	decoder.UseNumber()
+	if res.StatusCode != 200 || decoder.Decode(&v) != nil {
+		return "上游响应异常", 502
+	}
+	if custom && a.FieldPath != "" {
+		for _, key := range strings.Split(a.FieldPath, ".") {
+			m, _ := v.(map[string]any)
+			v = m[key]
+			if v == nil {
+				return "未找到返回字段", 502
+			}
+		}
+	}
+	if len(fields) > 0 {
+		m, _ := v.(map[string]any)
+		out := map[string]any{}
+		for _, k := range fields {
+			out[k] = m[k]
+		}
+		v = out
+	}
+	return v, 200
+}

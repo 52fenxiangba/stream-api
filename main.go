@@ -36,7 +36,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 	p := Page{Date: updated, Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
 	db.View(func(t *bolt.Tx) error {
 		for _, a := range list(t) {
-			if a.Off && r.URL.Path != "/admin" {
+			if (a.Off || a.Missing) && r.URL.Path != "/admin" {
 				continue
 			}
 			p.Items = append(p.Items, a)
@@ -101,6 +101,7 @@ func main() {
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /v1/{id}", call)
+	m.HandleFunc("POST /v1/{id}", call)
 	addr := env("LISTEN")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
@@ -111,7 +112,11 @@ func main() {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		limit := int64(65536)
+		if len(r.URL.Path) >= 4 && r.URL.Path[:4] == "/v1/" {
+			limit = 5 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if !allowed(r) {
 			http.Error(w, "请求过于频繁，请稍后重试", 429)
 			return

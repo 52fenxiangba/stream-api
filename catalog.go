@@ -37,24 +37,25 @@ func put(t *bolt.Tx, key string, v any) error {
 }
 
 type API struct {
+	Options
 	ID, Group, Icon, Name, Desc, Sample, Field string
 	VIP, Off                                   bool
 	Calls, Errors                              int
 }
 
 var catalog = []API{
-	{"github", "开发工具", "git", "GitHub 仓库", "查看公开仓库的主要语言、星标和分支数量。", "golang/go", "所有者/仓库名 → language、stargazers_count、forks_count", false, false, 0, 0},
-	{"npm", "开发工具", "N", "npm 最新版本", "查询未带作用域的公开 npm 包，获取最新版本和许可证。", "react", "包名 → name、version、license", false, false, 0, 0},
-	{"rate", "生活数据", "¥", "参考汇率", "查询指定货币兑人民币的最近参考汇率。数据来自 Frankfurter，仅供参考。", "USD", "三位货币代码 → date 日期、rate 汇率", false, false, 0, 0},
-	{"json", "开发工具", "{}", "JSON 格式化", "校验并缩进 JSON，保留数字精度。", "{\"city\":\"上海\",\"ok\":true}", "JSON 字符串 → 格式化文本", false, false, 0, 0},
-	{"sha256", "编码转换", "#", "SHA-256 摘要", "对 UTF-8 文本计算 64 位十六进制摘要，可用于内容校验。", "Hello", "文本 → 摘要", false, false, 0, 0},
-	{"uuid", "开发工具", "✳", "UUID 生成", "生成随机的版本 4 唯一标识符。", "", "无需参数 → UUID", false, false, 0, 0},
-	{"time", "生活数据", "◷", "时间戳转换", "将 Unix 秒数转换为北京时间。留空获取当前时间。", "1735689600", "秒数 → RFC 3339 日期", false, false, 0, 0},
-	{"base64", "编码转换", "64", "Base64 编码", "把中文或英文转换为标准 Base64 字符串。", "山海", "文本 → Base64", false, false, 0, 0},
-	{"decode", "编码转换", "Aa", "Base64 解码", "还原 Base64 编码的 UTF-8 文本。", "SGVsbG8=", "Base64 → 文本", false, false, 0, 0},
-	{"length", "开发工具", "¶", "字数统计", "统计字符、字节与行数，适合检查多语言文案。", "你好 Go", "文本 → chars 字符数、bytes 字节数、lines 行数", false, false, 0, 0},
-	{"url", "编码转换", "%", "URL 参数编码", "转义查询参数中的空格和特殊符号。", "咖啡 & 茶", "文本 → 转义结果", false, false, 0, 0},
-	{"batch", "开发工具", "✦", "批量生成 UUID", "一次生成最多 100 个随机标识符，适合准备测试数据。", "5", "1–100 的整数 → UUID 数组", true, false, 0, 0},
+	{Options{}, "github", "开发工具", "git", "GitHub 仓库", "查看公开仓库的主要语言、星标和分支数量。", "golang/go", "所有者/仓库名 → language、stargazers_count、forks_count", false, false, 0, 0},
+	{Options{}, "npm", "开发工具", "N", "npm 最新版本", "查询未带作用域的公开 npm 包，获取最新版本和许可证。", "react", "包名 → name、version、license", false, false, 0, 0},
+	{Options{}, "rate", "生活数据", "¥", "参考汇率", "查询指定货币兑人民币的最近参考汇率。数据来自 Frankfurter，仅供参考。", "USD", "三位货币代码 → date 日期、rate 汇率", false, false, 0, 0},
+	{Options{}, "json", "开发工具", "{}", "JSON 格式化", "校验并缩进 JSON，保留数字精度。", "{\"city\":\"上海\",\"ok\":true}", "JSON 字符串 → 格式化文本", false, false, 0, 0},
+	{Options{}, "sha256", "编码转换", "#", "SHA-256 摘要", "对 UTF-8 文本计算 64 位十六进制摘要，可用于内容校验。", "Hello", "文本 → 摘要", false, false, 0, 0},
+	{Options{}, "uuid", "开发工具", "✳", "UUID 生成", "生成随机的版本 4 唯一标识符。", "", "无需参数 → UUID", false, false, 0, 0},
+	{Options{}, "time", "生活数据", "◷", "时间戳转换", "将 Unix 秒数转换为北京时间。留空获取当前时间。", "1735689600", "秒数 → RFC 3339 日期", false, false, 0, 0},
+	{Options{}, "base64", "编码转换", "64", "Base64 编码", "把中文或英文转换为标准 Base64 字符串。", "山海", "文本 → Base64", false, false, 0, 0},
+	{Options{}, "decode", "编码转换", "Aa", "Base64 解码", "还原 Base64 编码的 UTF-8 文本。", "SGVsbG8=", "Base64 → 文本", false, false, 0, 0},
+	{Options{}, "length", "开发工具", "¶", "字数统计", "统计字符、字节与行数，适合检查多语言文案。", "你好 Go", "文本 → chars 字符数、bytes 字节数、lines 行数", false, false, 0, 0},
+	{Options{}, "url", "编码转换", "%", "URL 参数编码", "转义查询参数中的空格和特殊符号。", "咖啡 & 茶", "文本 → 转义结果", false, false, 0, 0},
+	{Options{}, "batch", "开发工具", "✦", "批量生成 UUID", "一次生成最多 100 个随机标识符，适合准备测试数据。", "5", "1–100 的整数 → UUID 数组", true, false, 0, 0},
 }
 
 func uuid() string {
@@ -163,67 +164,3 @@ func run(id, q string) (any, int) {
 }
 
 var zone = time.FixedZone("CST", 28800)
-
-func list(t *bolt.Tx) []API {
-	a := read[[]API](t, "catalog")
-	items := append([]API(nil), catalog...)
-	for i, v := range items {
-		for _, old := range a {
-			if v.ID == old.ID {
-				items[i] = old
-				break
-			}
-		}
-	}
-	return items
-}
-func call(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	var a API
-	var user User
-	db.View(func(t *bolt.Tx) error {
-		user = current(t, r)
-		for _, v := range list(t) {
-			if v.ID == id {
-				a = v
-			}
-		}
-		return nil
-	})
-	if a.ID == "" || a.Off {
-		http.NotFound(w, r)
-		return
-	}
-	var data any
-	var status int
-	if a.VIP && !user.VIP() {
-		data, status = "需要高级会员，请登录或提供 X-API-Key", 403
-	} else {
-		data, status = run(id, r.FormValue("q"))
-	}
-	if e := db.Update(func(t *bolt.Tx) error {
-		if user.Name != "" {
-			u := read[User](t, "user:"+user.Name)
-			u.Calls++
-			if e := saveUser(t, u); e != nil {
-				return e
-			}
-		}
-		items := list(t)
-		for i := range items {
-			if items[i].ID == id {
-				items[i].Calls++
-				if status != 200 {
-					items[i].Errors++
-				}
-			}
-		}
-		return put(t, "catalog", items)
-	}); e != nil {
-		http.Error(w, "统计写入失败", 500)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"code": status, "data": data})
-}

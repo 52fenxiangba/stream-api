@@ -18,6 +18,7 @@ import (
 )
 
 type User struct {
+	Super                 bool
 	Name, Salt, Hash, Key string
 	Admin, Disabled       bool
 	Balance, Calls        int
@@ -132,6 +133,7 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 }
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Me = current(t, r)
+	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
 	p.Links = scan[Link](t, "link:")
 	switch p.Path {
 	case "/login":
@@ -270,7 +272,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 			v.Disabled = !v.Disabled
 			return saveUser(t, v)
 		case "api":
-			items := list(t)
+			items := definitions(t)
 			for i, a := range items {
 				if a.ID == id && len(f("title")) > 0 && len(f("title")) <= 60 && len(f("desc")) > 0 && len(f("desc")) <= 480 {
 					a.Name = f("title")

@@ -1,0 +1,223 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"io"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Metrics struct {
+	Calls, Errors, Last int
+	Micros              int64
+}
+
+func definitions(t *bolt.Tx) []API {
+	items := append([]API(nil), catalog...)
+	index := map[string]int{}
+	for i, a := range items {
+		index[a.ID] = i
+	}
+	for _, a := range read[[]API](t, "catalog") {
+		if i, ok := index[a.ID]; ok {
+			items[i] = a
+		} else {
+			items = append(items, a)
+		}
+	}
+	return items
+}
+func list(t *bolt.Tx) []API {
+	items := definitions(t)
+	for i := range items {
+		a := &items[i]
+		m := read[Metrics](t, "metrics:"+a.ID)
+		a.Calls += m.Calls
+		a.Errors += m.Errors
+		a.Last = m.Last
+		if m.Calls > 0 {
+			a.Avg = int(m.Micros / int64(m.Calls) / 1000)
+		}
+		a.Missing = missing(*a)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Featured != items[j].Featured {
+			return items[i].Featured
+		}
+		return items[i].Rank > items[j].Rank
+	})
+	return items
+}
+func jsonReply(w http.ResponseWriter, s int, d any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(s)
+	json.NewEncoder(w).Encode(map[string]any{"code": s, "data": d})
+}
+func input(a API, r *http.Request) (any, int) {
+	if a.ID == "ip" {
+		return remoteIP(r), 200
+	}
+	if a.Upload {
+		if r.Method != "POST" || r.ParseMultipartForm(5<<20) != nil {
+			return "请用 multipart/form-data 上传图片", 400
+		}
+		defer r.MultipartForm.RemoveAll()
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			return "缺少 file 文件", 400
+		}
+		defer file.Close()
+		b, e := io.ReadAll(io.LimitReader(file, (4<<20)+1))
+		if e != nil || len(b) > 4<<20 {
+			return "文件不得超过 4 MiB", 413
+		}
+		return picture(a.ID, r.PostFormValue("q"), b)
+	}
+	var q string
+	if r.Method == "GET" {
+		q = r.URL.Query().Get("q")
+	} else if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		var in struct {
+			Q string `json:"q"`
+		}
+		d := json.NewDecoder(io.LimitReader(r.Body, 65536))
+		if d.Decode(&in) != nil || d.Decode(&struct{}{}) != io.EOF {
+			return "请输入包含字符串 q 的 JSON 对象", 400
+		}
+		q = in.Q
+	} else {
+		if r.ParseForm() != nil {
+			return "表单错误", 400
+		}
+		q = r.PostForm.Get("q")
+	}
+	if len(q) > 4096 {
+		return "q 最多 4096 字节", 400
+	}
+	if a.ID == "qr" {
+		return picture(a.ID, q, nil)
+	}
+	return cached(a, q, func() (any, int) { return source(a, q) })
+}
+func today() string { return time.Now().In(zone).Format(time.DateOnly) }
+func reserve(t *bolt.Tx, r *http.Request, u User) error {
+	if u.Admin {
+		return nil
+	}
+	name := "ip:" + remoteIP(r)
+	if u.Name != "" {
+		name = u.Name
+	}
+	day, minute := 500, 30
+	if u.VIP() {
+		day, minute = 10000, 120
+		if u.Super {
+			day, minute = 50000, 300
+		}
+	}
+	k := "quota:" + name
+	v := read[struct {
+		Date         string
+		Minute       int64
+		Daily, Count int
+	}](t, k)
+	now := time.Now().Unix() / 60
+	if d := today(); v.Date != d {
+		v.Date = d
+		v.Daily = 0
+	}
+	if v.Minute != now {
+		v.Minute = now
+		v.Count = 0
+	}
+	if v.Count >= minute || v.Daily >= day {
+		return errQuota
+	}
+	v.Count++
+	v.Daily++
+	return put(t, k, v)
+}
+
+var errQuota = fmt.Errorf("调用额度已用尽")
+
+func call(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	id := r.PathValue("id")
+	var a API
+	var user User
+	e := db.Update(func(t *bolt.Tx) error {
+		user = current(t, r)
+		for _, v := range definitions(t) {
+			if v.ID == id {
+				a = v
+				break
+			}
+		}
+		if a.ID == "" || a.Off {
+			return nil
+		}
+		return reserve(t, r, user)
+	})
+	if e == errQuota {
+		jsonReply(w, 429, e.Error())
+		return
+	}
+	if e != nil {
+		jsonReply(w, 500, "配额读取失败")
+		return
+	}
+	if a.ID == "" || a.Off {
+		jsonReply(w, 404, "接口不存在或已停用")
+		return
+	}
+	var data any
+	var status int
+	if r.Header.Get("X-API-Key") != "" && user.Name == "" {
+		data, status = "密钥无效", 401
+	} else if a.VIP && !user.VIP() {
+		data, status = "请使用高级会员密钥或登录", 403
+	} else {
+		data, status = input(a, r)
+	}
+	elapsed := time.Since(start).Microseconds()
+	if e := db.Update(func(t *bolt.Tx) error {
+		for _, key := range []string{"metrics:" + id, "daily:" + today()} {
+			m := read[Metrics](t, key)
+			m.Calls++
+			m.Last = status
+			m.Micros += elapsed
+			if status != 200 {
+				m.Errors++
+			}
+			if e := put(t, key, m); e != nil {
+				return e
+			}
+		}
+		if user.Name != "" {
+			k := "calls:" + user.Name
+			if e := put(t, k, read[int](t, k)+1); e != nil {
+				return e
+			}
+			if e := event(t, "usage:"+user.Name, fmt.Sprintf("%s · %d · %d ms", id, status, elapsed/1000)); e != nil {
+				return e
+			}
+		}
+		if status >= 500 {
+			return event(t, "audit", fmt.Sprintf("%s · %d", id, status))
+		}
+		return nil
+	}); e != nil {
+		jsonReply(w, 500, "统计写入失败")
+		return
+	}
+	jsonReply(w, status, data)
+}
+func event(t *bolt.Tx, key, line string) error {
+	lines := read[[]string](t, key)
+	lines = append([]string{time.Now().In(zone).Format(time.DateTime) + " · " + line}, lines...)
+	return put(t, key, lines[:min(100, len(lines))])
+}

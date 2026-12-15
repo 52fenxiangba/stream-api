@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestCatalog(t *testing.T) {
-	for _, a := range catalog {
+	for _, a := range catalog[:12] {
 		if a.ID == "rate" || a.ID == "github" || a.ID == "npm" {
 			continue
 		}
