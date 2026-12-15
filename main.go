@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Platform
 	Studio
 	MailOn, Sent bool
 	Commerce
@@ -65,7 +66,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 					a.Sample = strings.TrimSpace(strings.Split(env("SITE_DOMAINS"), ",")[0])
 				}
 			}
-			if a.Off || a.Missing {
+			if a.closed() || a.Missing {
 				continue
 			}
 			p.Items = append(p.Items, a)
@@ -99,6 +100,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		communityPage(t, r, &p)
 		commercePage(t, &p)
 		studio(t, &p)
+		platformPage(t, &p)
 		return nil
 	})
 
@@ -168,13 +170,17 @@ func routes() http.Handler {
 	for _, path := range []string{"/recover", "/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
+	for _, path := range []string{"/apis.md", "/openapi.json", "/postman.json"} {
+		m.HandleFunc("GET "+path, apiExports)
+	}
+	m.HandleFunc("GET /admin/live.json", liveJSON)
 	m.HandleFunc("GET /admin/health.json", healthJSON)
 	m.HandleFunc("GET /admin", adminPage)
 	m.HandleFunc("GET /admin/{section}", adminPage)
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })
-	for _, file := range []string{"site.css", "site.js", "river.svg", "admin.css", "admin.js"} {
+	for _, file := range []string{"site.css", "site.js", "river.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js"} {
 		m.Handle("GET /ui/"+file, http.FileServerFS(files))
 	}
 	m.HandleFunc("GET /robots.txt", robots)

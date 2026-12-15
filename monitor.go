@@ -56,7 +56,7 @@ func adminCommunity(t *bolt.Tx, p *Page) {
 		}
 		p.Alerts = read[[]string](t, "alerts")
 		for _, a := range definitions(t) {
-			if a.Off || missing(a) {
+			if a.closed() || missing(a) {
 				continue
 			}
 			v := read[Health](t, "health:"+a.ID)

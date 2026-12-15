@@ -52,7 +52,7 @@ func opsPage(t *bolt.Tx, p *Page) {
 		}
 	case "seo":
 		for _, a := range list(t) {
-			if a.Off || a.Missing {
+			if a.closed() || a.Missing {
 				continue
 			}
 			p.Items = append(p.Items, a)
@@ -75,7 +75,7 @@ func opsPage(t *bolt.Tx, p *Page) {
 		p.CanRevert = runtime.GOOS == "linux" && env("ALLOW_UPGRADE") == "1" && err == nil
 	}
 }
-func canProbe(a API) bool { return !a.Upload && !a.Off && !missing(a) && a.ID != "ip" }
+func canProbe(a API) bool { return !a.Upload && !a.closed() && !missing(a) && a.ID != "ip" }
 func configOps(t *bolt.Tx, r *http.Request, op string) error {
 	f := r.PostFormValue
 	if op == "probes" {

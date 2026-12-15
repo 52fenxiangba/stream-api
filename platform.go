@@ -1,0 +1,357 @@
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type CategoryConfig struct {
+	Name, Icon  string
+	Rank, Count int
+}
+type KeyRule struct{ Key, IPs, Scope string }
+type Verification struct{ Account, Legal, Ref, State, When, Note string }
+type Platform struct {
+	Categories    []CategoryConfig
+	Icons         map[string]string
+	Accent        string
+	Log           []string
+	Rules         []KeyRule
+	Calendar      []string
+	Streak        int
+	Verify        Verification
+	Verifications []Verification
+	Board         LiveBoard
+}
+
+const scheduleFormat = "2006-01-02T15:04"
+
+func (a API) State() string {
+	if a.Off {
+		return "已停用"
+	}
+	now := time.Now().In(zone).Format(scheduleFormat)
+	if a.Starts != "" && a.Starts > now {
+		return "待上架"
+	}
+	if a.Ends != "" && a.Ends <= now {
+		return "已下架"
+	}
+	if a.Missing {
+		return "待配置"
+	}
+	return "已开放"
+}
+func (a API) closed() bool {
+	if a.Off {
+		return true
+	}
+	if a.Starts == "" && a.Ends == "" {
+		return false
+	}
+	s := a.State()
+	return s == "待上架" || s == "已下架"
+}
+func setSchedule(t *bolt.Tx, r *http.Request, a *API) error {
+	f := r.PostFormValue
+	if r.PostForm.Has("starts") || r.PostForm.Has("ends") {
+		a.Starts = f("starts")
+		a.Ends = f("ends")
+		for _, v := range []string{a.Starts, a.Ends} {
+			if v != "" {
+				if _, e := time.ParseInLocation(scheduleFormat, v, zone); e != nil {
+					return fmt.Errorf("请按北京时间选择上下架时间")
+				}
+			}
+		}
+		if a.Starts != "" && a.Ends != "" && a.Ends <= a.Starts {
+			return fmt.Errorf("下架时间必须晚于上架时间")
+		}
+	}
+	if note := strings.TrimSpace(f("change")); note != "" {
+		if len([]rune(note)) > 300 {
+			return fmt.Errorf("更新记录最多 300 字")
+		}
+		return event(t, "changes:"+a.ID, note)
+	}
+	return nil
+}
+func validGroup(s string) bool {
+	return strings.TrimSpace(s) == s && s != "" && len([]rune(s)) <= 14 && !strings.ContainsAny(s, "/?#\\\r\n") && !slices.Contains([]string{".", "..", "全部", "免费", "按次付费", "会员专享", "已收藏", "最近访问"}, s)
+}
+func categories(t *bolt.Tx, items []API) []CategoryConfig {
+	rows := scan[CategoryConfig](t, "group:")
+	idx := map[string]int{}
+	for i, g := range rows {
+		idx[g.Name] = i
+	}
+	for _, a := range items {
+		i, ok := idx[a.Group]
+		if !ok {
+			i = len(rows)
+			rows = append(rows, CategoryConfig{Name: a.Group})
+			idx[a.Group] = i
+		}
+		rows[i].Count++
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Rank > rows[j].Rank })
+	return rows
+}
+func saveGroup(t *bolt.Tx, r *http.Request, op string) error {
+	f := r.PostFormValue
+	old := f("id")
+	name := strings.TrimSpace(f("group"))
+	items := definitions(t)
+	exists := false
+	for _, g := range categories(t, items) {
+		if g.Name == old {
+			exists = true
+			if op == "dropgroup" && g.Count != 0 {
+				return fmt.Errorf("请先移走分类内接口")
+			}
+		}
+		if op != "dropgroup" && name != old && g.Name == name {
+			return fmt.Errorf("分类已存在")
+		}
+	}
+	if old != "" && !exists {
+		return fmt.Errorf("分类已变更，请刷新")
+	}
+	if old != "" && (old != name || op == "dropgroup") {
+		if e := t.Bucket([]byte("site")).Delete([]byte("group:" + old)); e != nil {
+			return e
+		}
+	}
+	if op == "dropgroup" {
+		return nil
+	}
+	rank, e := strconv.Atoi(f("rank"))
+	icon := strings.TrimSpace(f("icon"))
+	if !validGroup(name) || len([]rune(icon)) > 4 || e != nil || rank < 0 || rank > 10000 {
+		return fmt.Errorf("请检查分类名称、图标或权重")
+	}
+	if old != "" && old != name {
+		for i := range items {
+			if items[i].Group == old {
+				items[i].Group = name
+			}
+		}
+		if e = put(t, "catalog-v4", true); e != nil {
+			return e
+		}
+		if e = put(t, "catalog", items); e != nil {
+			return e
+		}
+	}
+	return put(t, "group:"+name, CategoryConfig{Name: name, Icon: icon, Rank: rank})
+}
+func checkin(t *bolt.Tx, n string, now time.Time) (int, error) {
+	d := now.In(zone)
+	days := read[[]string](t, "calendar:"+n)
+	date := d.Format(time.DateOnly)
+	if len(days) > 0 && days[0] == date {
+		return 0, fmt.Errorf("今日已签到")
+	}
+	days = append([]string{date}, days...)
+	days = days[:min(len(days), 62)]
+	s := read[int](t, "streak:"+n) + 1
+	if len(days) < 2 || days[1] != d.AddDate(0, 0, -1).Format(time.DateOnly) {
+		s = 1
+	}
+	if e := put(t, "calendar:"+n, days); e != nil {
+		return 0, e
+	}
+	if e := put(t, "streak:"+n, s); e != nil {
+		return 0, e
+	}
+	return 50 + min(s-1, 6)*10, nil
+}
+func calendarPage(t *bolt.Tx, p *Page) {
+	n := p.Me.Name
+	days := read[[]string](t, "calendar:"+n)
+	now := time.Now().In(zone)
+	if len(days) > 0 && days[0] >= dateAgo(1) {
+		p.Streak = read[int](t, "streak:"+n)
+	}
+	start := now.AddDate(0, 0, 1-now.Day())
+	for range (int(start.Weekday()) + 6) % 7 {
+		p.Calendar = append(p.Calendar, "")
+	}
+	for i := 1; i <= start.AddDate(0, 1, -1).Day(); i++ {
+		d := start.AddDate(0, 0, i-1).Format(time.DateOnly)
+		s := strconv.Itoa(i)
+		if slices.Contains(days, d) || i == now.Day() && p.Reward.Checked {
+			s += "✓"
+		}
+		p.Calendar = append(p.Calendar, s)
+	}
+}
+func keyRule(t *bolt.Tx, k string) KeyRule { v := read[KeyRule](t, "rule:"+k); v.Key = k; return v }
+func keyPermitted(t *bolt.Tx, r *http.Request, id string) bool {
+	key := r.Header.Get("X-API-Key")
+	if key == "" {
+		return true
+	}
+	v := keyRule(t, key)
+	if v.Scope != "" && !slices.Contains(strings.Fields(v.Scope), id) {
+		return false
+	}
+	if v.IPs == "" {
+		return true
+	}
+	ip, e := netip.ParseAddr(remoteIP(r))
+	if e != nil {
+		return false
+	}
+	for _, s := range strings.Fields(v.IPs) {
+		if p, e := netip.ParsePrefix(s); e == nil && p.Contains(ip.Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+func saveRule(t *bolt.Tx, u User, r *http.Request) error {
+	k := r.PostFormValue("key")
+	if k == "" || !u.Allows(k) {
+		return fmt.Errorf("密钥无效或不属于当前账号")
+	}
+	split := func(s string) []string { return strings.Fields(strings.ReplaceAll(s, ",", " ")) }
+	ips, scope := split(r.PostFormValue("ips")), split(r.PostFormValue("scope"))
+	if (len(ips) == 0 && strings.TrimSpace(r.PostFormValue("ips")) != "") || (len(scope) == 0 && strings.TrimSpace(r.PostFormValue("scope")) != "") {
+		return fmt.Errorf("请输入有效限制，清空才代表不限制")
+	}
+	if len(ips) > 32 || len(scope) > 500 {
+		return fmt.Errorf("范围过长")
+	}
+	for i, s := range ips {
+		if ip, e := netip.ParseAddr(s); e == nil && ip.Zone() == "" {
+			ip = ip.Unmap()
+			ips[i] = netip.PrefixFrom(ip, ip.BitLen()).String()
+		} else if p, e := netip.ParsePrefix(s); e == nil && !p.Addr().Is4In6() {
+			ips[i] = p.Masked().String()
+		} else {
+			return fmt.Errorf("无效的 IP 或 CIDR")
+		}
+	}
+	known := map[string]bool{}
+	for _, a := range definitions(t) {
+		known[a.ID] = true
+	}
+	for _, s := range scope {
+		if !known[s] {
+			return fmt.Errorf("请填写有效接口 ID")
+		}
+	}
+	return put(t, "rule:"+k, KeyRule{IPs: strings.Join(ips, " "), Scope: strings.Join(scope, " ")})
+}
+func replaceKey(t *bolt.Tx, old, newKey string) error {
+	v := read[KeyRule](t, "rule:"+old)
+	if newKey != "" && (v.IPs != "" || v.Scope != "") {
+		if e := put(t, "rule:"+newKey, v); e != nil {
+			return e
+		}
+	}
+	if e := t.Bucket([]byte("site")).Delete([]byte("rule:" + old)); e != nil {
+		return e
+	}
+	return t.Bucket([]byte("site")).Delete([]byte("key:" + old))
+}
+func platformPage(t *bolt.Tx, p *Page) {
+	p.Accent = read[string](t, "accent")
+	if p.Tab == "groups" || p.Tab == "apis" || p.Tab == "new" {
+		p.Categories = categories(t, definitions(t))
+	}
+	if p.Path == "/" || p.Path == "/developer" {
+		p.Icons = map[string]string{}
+		var groups []string
+		for _, g := range categories(t, p.Items) {
+			p.Icons[g.Name] = g.Icon
+			if slices.Contains(p.Groups, g.Name) {
+				groups = append(groups, g.Name)
+			}
+		}
+		p.Groups = groups
+	}
+	if p.Item.ID != "" {
+		p.Log = read[[]string](t, "changes:"+p.Item.ID)
+	}
+	if p.Path == "/member" && p.Me.Name != "" {
+		calendarPage(t, p)
+		for _, k := range append([]string{p.Me.Key}, p.Me.Keys...) {
+			if p.Me.Allows(k) {
+				p.Rules = append(p.Rules, keyRule(t, k))
+			}
+		}
+	}
+	if p.Path == "/developer" && p.Me.Name != "" {
+		p.Verify = read[Verification](t, "verify:"+p.Me.Name)
+	}
+	if p.Tab == "verification" {
+		p.Verifications = scan[Verification](t, "verify:")
+		sort.SliceStable(p.Verifications, func(i, j int) bool {
+			return p.Verifications[i].State == "待审核" && p.Verifications[j].State != "待审核"
+		})
+	}
+	if p.Tab == "live" {
+		p.Board = board(t)
+	}
+}
+func platformAction(t *bolt.Tx, u User, r *http.Request, op string) error {
+	f := r.PostFormValue
+	bad := fmt.Errorf("无权限、资料无效或状态已改变")
+	if op == "rule" {
+		return saveRule(t, u, r)
+	}
+	if op == "verify" {
+		v := read[Verification](t, "verify:"+u.Name)
+		name := strings.TrimSpace(f("legal"))
+		if v.State == "待审核" || v.State == "已通过" || len([]rune(name)) < 2 || len([]rune(name)) > 48 || !regexp.MustCompile(`^[\p{L} ·.'-]+$`).MatchString(name) || f("agree") != "1" {
+			return bad
+		}
+		return put(t, "verify:"+u.Name, Verification{Account: u.Name, Legal: name, Ref: rand.Text()[:12], State: "待审核", When: stamp()})
+	}
+	if !u.Admin {
+		return bad
+	}
+	switch op {
+	case "group", "dropgroup":
+		return saveGroup(t, r, op)
+	case "certify":
+		k := "verify:" + f("id")
+		v := read[Verification](t, k)
+		if v.State != "待审核" || f("ref") != v.Ref || v.Account == u.Name || !passwordOK(u, f("pass")) {
+			return bad
+		}
+		switch f("decision") {
+		case "approve":
+			if f("checked") != "1" {
+				return bad
+			}
+			v.State = "已通过"
+		case "reject":
+			v.State = "已驳回"
+		default:
+			return bad
+		}
+		v.Legal = ""
+		v.Note = strings.TrimSpace(f("note"))
+		v.When = stamp()
+		if len([]rune(v.Note)) > 200 {
+			return bad
+		}
+		if e := event(t, "mail:"+v.Account, "实名申请"+v.State+" · "+v.Note); e != nil {
+			return e
+		}
+		return put(t, k, v)
+	}
+	return bad
+}

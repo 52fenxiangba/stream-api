@@ -16,8 +16,15 @@ func TestRenderedPages(t *testing.T) {
 		t.Fatal(e)
 	}
 	sid := issue("session:admin", 600)
-	if os.Getenv("TEST_THEME") == "journal" {
-		if e := db.Update(func(tx *bolt.Tx) error { return put(tx, "theme", "journal") }); e != nil {
+	if theme := os.Getenv("TEST_THEME"); theme == "journal" || theme == "forest" || theme == "sunset" {
+		if e := db.Update(func(tx *bolt.Tx) error {
+			if theme == "forest" {
+				if err := put(tx, "accent", "#375f43"); err != nil {
+					return err
+				}
+			}
+			return put(tx, "theme", theme)
+		}); e != nil {
 			t.Fatal(e)
 		}
 	}

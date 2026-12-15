@@ -25,7 +25,7 @@ func sitemap(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "<url><loc>%s/ranking</loc></url>", base)
 		groups := map[string]bool{}
 		for _, a := range list(t) {
-			if !a.Off && !a.Missing && !a.NoIndex {
+			if !a.closed() && !a.Missing && !a.NoIndex {
 				if !groups[a.Group] {
 					groups[a.Group] = true
 					fmt.Fprintf(w, "<url><loc>%s%s</loc></url>", base, html.EscapeString(categoryURL(a.Group)))

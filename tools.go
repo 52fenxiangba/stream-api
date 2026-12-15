@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	Starts, Ends                              string
 	Fee, Share                                int
 	SuperOnly                                 bool
 	Endpoint, Param, FieldPath, Keywords, SEO string
@@ -94,6 +95,7 @@ func init() {
 	catalog = append(catalog, additions...)
 	catalog = append(catalog, utilities...)
 	catalog = append(catalog, toolbox...)
+	catalog = append(catalog, dataTools...)
 	for i := range catalog {
 		a := &catalog[i]
 		switch a.ID {

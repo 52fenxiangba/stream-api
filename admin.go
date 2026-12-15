@@ -14,8 +14,11 @@ type menuItem struct{ ID, Name, Group, Icon string }
 
 var adminMenu = []menuItem{
 	{"overview", "运营概览", "工作台", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},
+	{"live", "实时大屏", "", "M3 3h18v14H3z M7 21h10 M7 11l3-3 3 4 4-5"},
 	{"apis", "接口管理", "接口服务", "M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"},
+	{"groups", "分类管理", "", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},
 	{"new", "新增接口", "", "M12 4v16M4 12h16"},
+	{"verification", "开发者实名", "", "M3 4h18v16H3z M7 12l3 3 7-7"},
 	{"submissions", "投稿审核", "", "M4 3h16v18H4z M8 12l3 3 5-6"},
 	{"feedback", "评价与反馈", "", "M3 4h18v13H9l-6 4z M7 9h10M7 13h6"},
 	{"health", "服务监控", "", "M2 12h6l3-8 4 16 3-8h4"},
@@ -76,12 +79,13 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		adminCommunity(t, &p)
 		opsPage(t, &p)
 		commercePage(t, &p)
+		platformPage(t, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
 			for _, a := range p.Items {
 				p.Total += a.Calls
-				if a.Off {
+				if a.closed() {
 					p.Offline++
 				} else if a.Missing {
 					p.Pending++
@@ -107,7 +111,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 				p.Today = m
 			}
 			for _, a := range p.Items {
-				if !a.Off && !a.Missing && a.Calls > 0 {
+				if !a.closed() && !a.Missing && a.Calls > 0 {
 					p.Hot = append(p.Hot, a)
 				}
 			}
@@ -156,6 +160,10 @@ func barHeight(calls, peak int) template.CSS {
 }
 func adminReturn(op string) string {
 	switch op {
+	case "group", "dropgroup":
+		return "/admin/groups"
+	case "certify":
+		return "/admin/verification"
 	case "role":
 		return "/admin/staff"
 	case "review":

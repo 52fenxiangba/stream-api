@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Listing struct {
@@ -131,7 +132,11 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				return fmt.Errorf("今日已签到")
 			}
 			v.Checked = true
-			v.Bonus += 50
+			bonus, e := checkin(t, u.Name, time.Now())
+			if e != nil {
+				return e
+			}
+			v.Bonus += bonus
 		} else if v.Code == "" {
 			v.Code = rand.Text()
 			if e := put(t, "invite:"+v.Code, u.Name); e != nil {
@@ -159,7 +164,7 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 	case "respond":
 		var found bool
 		for _, a := range definitions(t) {
-			if a.ID == id && !a.Off && !missing(a) {
+			if a.ID == id && !a.closed() && !missing(a) {
 				found = true
 				break
 			}
@@ -225,8 +230,20 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		return put(t, "response:"+id, v)
 	case "theme":
-		if f("theme") != "stream" && f("theme") != "journal" {
+		if f("theme") != "forest" && f("theme") != "sunset" && f("theme") != "stream" && f("theme") != "journal" {
 			return invalid
+		}
+		if r.PostForm.Has("accent") {
+			color := ""
+			if f("custom") == "1" {
+				color = f("accent")
+				if !regexp.MustCompile("^#[0-9a-fA-F]{6}$").MatchString(color) {
+					return invalid
+				}
+			}
+			if e := put(t, "accent", color); e != nil {
+				return e
+			}
 		}
 		return put(t, "theme", f("theme"))
 	case "import":

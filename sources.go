@@ -256,6 +256,11 @@ func source(a API, q string) (any, int) {
 					return toolboxResult(a.ID, q)
 				}
 			}
+			for _, entry := range dataTools {
+				if a.ID == entry.ID {
+					return dataTool(a.ID, q)
+				}
+			}
 			return tools(a.ID, q)
 		}
 	}

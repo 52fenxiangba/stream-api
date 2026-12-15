@@ -9,7 +9,7 @@
 
 ## 数据源
 
-默认首页显示 152 项。未配置的 11 项在后台显示待配置，不进入默认目录或站点地图。
+默认首页显示 192 项。未配置的 11 项在后台显示待配置，不进入默认目录或站点地图。
 
 | 接口 | 开放条件 |
 |---|---|
@@ -79,7 +79,7 @@ ENABLE_REFUNDS=1 后管理员才可输入订单号及验证码发起全额退款
 1. 停止旧进程，备份旧程序、配置和 stream.db。在副本验证后替换程序，保留工作目录。Linux amd64 解压后执行 chmod +x stream-api。回滚要恢复配套的数据库快照，先核对快照之后的新增订单及回调。
 2. 会员登录 /developer 投稿，管理员在 /admin/submissions 核对数据授权、返回字段、参数和示例。先将可信 HTTPS 完整地址加入 ALLOWED_ENDPOINTS 并重启，审核通过才发布。不要在地址中加入密钥。发布前确认开发者愿意公开署名。
 3. 在 /admin/transfer 导出自定义接口，按相同 JSON 数组结构一次追加 1 至 50 条。重复或不合法的项目导致整批拒绝。导出文件需妥善保管，不能用于恢复订单或账号。
-4. /admin/feedback 审核 1 至 5 星评价。报错单独处理，不对外展示。/admin/appearance 切换首页，/ranking 查看排行。会员签到增加 50 次日额度，邀请当日前五位注册用户每位增加 100 次。北京时间零点清零，分钟限额不变，不涉及资金。公开推广前请在网关限制批量注册。
+4. /admin/feedback 审核 1 至 5 星评价。报错单独处理，不对外展示。/admin/appearance 切换首页，/ranking 查看排行。会员签到首日增加 50 次日额度，后续按连续签到规则增加，邀请当日前五位注册用户每位增加 100 次。北京时间零点清零，分钟限额不变，不涉及资金。公开推广前请在网关限制批量注册。
 5. /admin/health 每 15 秒刷新，依据已有请求被动统计。连续三次 5xx 触发站内故障告警，200 恢复，4xx 忽略。没有请求就没有新样本。可选 ALERT_WEBHOOK 指定可信 HTTPS 接收地址，在状态变化时 POST JSON。内存队列最多 64 项，满队列、进程退出或发送失败可能丢通知，请以站内记录为准。
 6. 可选 REDIS_URL 指定独立缓存实例，例如 redis://127.0.0.1:6379/0。仅用于支持缓存的内置查询，使用受限网络和独立凭据。连接故障时回退本地并暂停访问 Redis 15 秒。账户、订单与额度仍由单进程 bbolt 管理，不能共用库文件启动多个实例。
 
@@ -252,3 +252,95 @@ ENABLE_REFUNDS=1 后管理员才可输入订单号及验证码发起全额退款
 - /v1/variance 总体方差
 - /v1/dot 向量点积
 - /v1/hypot 直角三角形斜边
+
+## v1.5.0 首次安装与升级
+
+### 宝塔 Linux amd64 新站
+
+从可信渠道取得 Linux amd64 ZIP 并核对发布的 SHA-256，上传至非网站根目录的临时目录解压。不要直接解压到 /www/server/stream-api。安装脚本和包内的 stream-api.sha256 必须同目录。包内哈希用于发现文件损坏，无法代替独立校验整个发布包。
+
+```bash
+bash install.sh --check
+bash install.sh https://api.example.com
+systemctl status stream-api.service
+```
+
+- 第二条命令以 root 运行，替换为实际 HTTPS 域名。端口占用时两条命令均加前缀 STREAM_PORT=18888。依赖 systemd、宝塔 /www/server/panel、ss、curl、openssl 和基础 Linux 命令。发现已有安装目录、服务文件或同名用户时退出。
+- 脚本创建独立低权限账号 stream-api，二进制在 /www/server/stream-api，工作目录为其 data 子目录。数据库在 data/stream.db，备份在 data/backups。服务配置为 service.env，默认启用自动备份。
+- 在宝塔创建 HTTPS 站点并反向代理至 127.0.0.1 的选定端口。脚本不更改现有站点、防火墙、证书和反代，不要再用进程守护器重复启动。用 root 读取 /www/server/stream-api/initial.env 获取初始 admin 密码，登录确认并妥善保存后清空该文件并重启服务。任何环境文件均不得对外开放。
+- 脚本安装的程序目录只允许 root 修改，站内在线换版不可用。升级时请停服、备份程序和完整数据目录、替换二进制并保持 root:stream-api 和 0750 权限，重启核对订单与调用。已有守护器安装请保持原工作目录及启动方式，避免加载空库。
+
+### 运营入口
+
+| 页面 | 操作 |
+|---|---|
+| /admin/apis 和 /admin/new | 按北京时间填写上架与下架时间，开始时刻计入、结束时刻排除，留空表示不限。手动停用优先。日程同时限制公开页面、网关、购买、巡检、站点地图与开发文档导出。更新日志公开显示，保留最近 100 条。 |
+| /admin/groups | 新建、重命名、为分类配置图标和权重，非空分类不可删除。重命名同步修改接口分类及分类链接，请及时更新外链。 |
+| /admin/appearance | 溪流、墨蓝、松林、霞光四种布局或配色，可用取色器预览主色，勾选自定义并保存。前台会按明暗模式混色以提升可读性。 |
+| /admin/live | 主管理员每 10 秒获取今日请求及非 200 响应数、最近 15 分钟计入统计的调用和今日地区分布。分钟和地区数据从升级后开始记录。 |
+| /developer 和 /admin/verification | 开发者同意后提交真实姓名，按申请编号联系站点在线下核对。主管理员核实本人、输入密码与验证码后通过或驳回。结论写入站内消息，清除当前申请记录的姓名。待审姓名保存在数据库，历史快照可能保留。请控制备份访问与留存，不要在反馈中记录证件信息。该流程不会自动验证证件，也不自动开放提现。 |
+| /member | 连续签到首日 50 次、每日递增 10 次、上限 110 次，中断重置。额度北京时间零点清零，月历按当月日期显示。升级前没有完整签到历史，从新版本开始累计。 |
+
+### 密钥和地区
+
+- 每把启用的密钥可以单独设置精确 IPv4、IPv6、CIDR 和接口 ID。两个条件都需满足，每栏留空表示该项不限。主密钥轮换、密码重置继承其范围。违规请求 HTTP 403，进入计费和配额预留前拒绝。规则约束携带该密钥的请求，公开接口仍可匿名访问，网页登录另按账号权限执行。
+- 仅在服务只监听本机、可信反代覆盖 X-Real-IP 后设置 TRUST_LOCAL_PROXY=1。IP 白名单需要使用实际访问源。启用前先核实反代配置。
+- 默认地区显示未知。已有可信地区数据时设置 TRUST_REGION=1，由本机反代覆盖 X-Region-Code 为 CN、CN-GD 等代码，不能直接透传客户端同名头。地区统计仅保存计数，无外部 IP 定位请求。未启用时不会尝试推断真实位置。
+
+### 开发文档导出
+
+在 /guide 下载 /apis.md、/openapi.json 或 /postman.json。采用 [OpenAPI 3.0.3](https://spec.openapis.org/oas/v3.0.3.html) 和 [Postman Collection 2.1](https://schema.postman.com/json/collection/v2.1.0/docs/index.html)。只导出已开放且允许收录的接口，不含上游地址或实际用户密钥。Postman 导入后设置 baseUrl、apiKey，图片请求手动选 file。付费请求会使用次数包，批量运行前先检查。CSV 和 Markdown 工具会保留原始文本，打开不可信内容前按纯文本处理。
+
+### 新增 40 项
+
+#### 单位换算
+
+- /v1/lengthunit 长度换算（m、km、cm、mm、ft、in、mi）
+- /v1/areaunit 面积换算（m2、km2、ha、acre、ft2）
+- /v1/volumeunit 容积换算（L、mL、m3、usgal）
+- /v1/massunit 质量换算（kg、g、mg、t、lb、oz）
+- /v1/speedunit 速度换算（m/s、km/h、mph、knot）
+- /v1/pressureunit 压强换算（Pa、kPa、bar、atm、psi）
+- /v1/energyunit 能量换算（J、kJ、Wh、kWh、kcal）
+- /v1/powerunit 功率换算（W、kW、MW、mW）
+- /v1/angleunit 角度换算（deg、rad、turn、grad）
+- /v1/storageunit 存储容量（B、bit、KB、MB、GB、KiB、MiB、GiB）
+- /v1/bitrate 传输速率（Mbps、bps、Kbps、Gbps、MB/s、MiB/s）
+- /v1/frequency 频率换算（Hz、kHz、MHz、GHz、rpm）
+- /v1/timeunit 时间单位（s、ms、min、h、d、week）
+- /v1/density 密度换算（kg/m3、g/cm3、g/L、lb/ft3）
+- /v1/forceunit 力的单位（N、kN、mN、dyn、kgf）
+- /v1/typography 印刷尺寸（px、pt、in、mm、cm）
+
+#### 数学计算
+
+- /v1/circle 圆形计算
+- /v1/triangle 三角形面积
+- /v1/quadratic 二次方程
+- /v1/percent 百分比变化
+- /v1/weighted 加权平均
+- /v1/cumsum 累计求和
+- /v1/delta 相邻差分
+- /v1/moving 滑动平均
+- /v1/roman 罗马数字
+- /v1/factors 质因数分解
+
+#### 开发工具
+
+- /v1/jsonpath JSON路径取值
+- /v1/jsonflat JSON对象展开
+- /v1/jsoncsv 记录转CSV
+- /v1/csvjson CSV转记录
+- /v1/ndjson 数组转JSON行
+- /v1/listchunk 数组分块
+- /v1/markdown Markdown表格
+- /v1/mimeparts 媒体类型解析
+- /v1/maildate 邮件日期解析
+
+#### 文本整理
+
+- /v1/slugcn 拼音短链接
+- /v1/hanratio 汉字占比
+- /v1/intersect 行交集
+- /v1/shuffle 随机打乱
+- /v1/linefilter 关键词筛行

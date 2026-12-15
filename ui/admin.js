@@ -71,3 +71,38 @@ for(const row of document.querySelectorAll('#modules>div')){
  row.ondragover=e=>e.preventDefault()
  row.ondrop=e=>{e.preventDefault();if(dragged&&dragged!==row){if(e.clientY<row.getBoundingClientRect().top+row.offsetHeight/2)row.before(dragged);else row.after(dragged)}}
 }
+
+if(select('#live')){
+ async function updateLive(){
+ try{
+ const res=await fetch('/admin/live.json')
+ if(res.status===403){location.replace('/admin/login');return}
+ const {data}=await res.json()
+ select('#liveStamp').textContent=data.At+' · 每 10 秒刷新'
+ select('#liveCount').textContent=data.Today.Calls
+ select('#liveFail').textContent=data.Today.Errors
+ data.Minutes.forEach((m,i)=>{
+ const bar=select('#minutes').children[i]
+ bar.title=m.Time+' · '+m.Errors+' 次失败'
+ bar.firstChild.textContent=m.Calls
+ bar.querySelector('small').textContent=m.Time
+ bar.querySelector('b').style.height=(100*m.Calls/data.Peak)+'%'
+ })
+ const regions=select('#regions')
+ regions.replaceChildren(...(data.Regions||[]).map(v=>{const p=document.createElement('p');p.textContent=v.Region+' · '+v.Calls+' 次';return p}))
+ if(!data.Regions?.length)regions.textContent='暂无调用'
+ }catch{select('#liveStamp').textContent='刷新失败，稍后重试'}
+ setTimeout(updateLive,10000)
+ }
+ setTimeout(updateLive,10000)
+}
+if(select('#previewTheme')){
+ const preview=select('#previewTheme'),form=preview.closest('form')
+ function paint(){
+ const scheme={stream:'#006d69',journal:'#334a86',forest:'#216042',sunset:'#994022'}
+ const color=form.elements.custom.checked?form.elements.accent.value:scheme[form.elements.theme.value]
+ preview.style.background='linear-gradient(115deg,#0b1c2a 15%,'+color+')';preview.querySelector('small').style.textShadow='0 1px 3px #142332'
+ preview.querySelector('small').textContent=form.elements.theme.selectedOptions[0].textContent+' · '+color
+ }
+ form.oninput=paint;paint()
+}

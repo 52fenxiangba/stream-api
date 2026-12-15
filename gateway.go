@@ -157,6 +157,7 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	return put(t, k, v)
 }
 
+var errRestricted = fmt.Errorf("该密钥未授权此接口或来源 IP")
 var errPaused = fmt.Errorf("接口暂时暂停，等待巡检恢复")
 var errMaintenance = fmt.Errorf("接口维护中")
 var errQuota = fmt.Errorf("调用额度已用尽")
@@ -178,8 +179,11 @@ func call(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-		if a.ID == "" || a.Off || missing(a) {
+		if a.ID == "" || a.closed() || missing(a) {
 			return nil
+		}
+		if user.Name != "" && !keyPermitted(t, r, id) {
+			return errRestricted
 		}
 		if paused(t, id) {
 			return errPaused
@@ -192,6 +196,10 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		return reserve(t, r, user)
 	})
+	if e == errRestricted {
+		jsonReply(w, 403, e.Error())
+		return
+	}
 	if e == errPaused {
 		w.Header().Set("Retry-After", "300")
 		jsonReply(w, 503, errPaused.Error())
@@ -209,7 +217,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, 500, "配额读取失败")
 		return
 	}
-	if a.ID == "" || a.Off {
+	if a.ID == "" || a.closed() {
 		jsonReply(w, 404, "接口不存在或已停用")
 		return
 	}
@@ -268,6 +276,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 			if e := usageEvent(t, user, fmt.Sprintf("%s · %d · %d ms", id, status, elapsed/1000)); e != nil {
 				return e
 			}
+		}
+		if e := countLive(t, requestRegion(r), status); e != nil {
+			return e
 		}
 		if e := observe(t, id, status, elapsed); e != nil {
 			return e

@@ -1,5 +1,5 @@
 {{define "developer"}}
-<a href="/member">← 会员中心</a><h1>开发者控制台</h1>{{template "studio" .}}
+<a href="/member">← 会员中心</a><h1>开发者控制台</h1>{{template "studio" .}}{{template "verification" .}}
 <section class="docs">
 <article><h2>提交接口</h2><p>首次投稿通过后入驻开发者榜。接口对外展示账号名，需有权提供该服务。支持带一个查询参数的 HTTPS GET 接口，返回 JSON。</p>
 <form action="/action" method="post">
@@ -15,8 +15,8 @@
 {{template "captcha" .}}<button name="op" value="apply">提交审核</button></form></article>
 <article><h2>我的投稿</h2>{{range .Entries}}<details><summary>{{.Name}} · {{.State}}</summary><p>{{.Created}} · /v1/{{.ID}}</p><p>{{.Note}}</p>{{if eq .State "已上线"}}<a href="/docs/{{.ID}}">查看文档</a>{{end}}</details>{{else}}<p>还没有投稿。提交后可以在这里查看审核结果。</p>{{end}}</article></section>{{end}}
 {{define "rewards"}}
-<article><h2>推广与签到</h2><p>今日额外额度 {{.Reward.Bonus}} 次 · 已邀请 {{.Reward.Invited}} 人</p>
-{{if .Reward.Checked}}<p>今日已签到，明天再来。</p>{{else}}<form method="post" action="/action">{{template "captcha" .}}<button name="op" value="checkin">签到领取 50 次调用</button></form>{{end}}
+<article><h2>推广与签到</h2>{{template "calendar" .}}<p>今日额外额度 {{.Reward.Bonus}} 次 · 已邀请 {{.Reward.Invited}} 人</p>
+{{if .Reward.Checked}}<p>今日已签到，明天再来。</p>{{else}}<form method="post" action="/action">{{template "captcha" .}}<button name="op" value="checkin">领取今日签到额度</button></form>{{end}}
 <details><summary>邀请注册</summary><p>每日前 5 位成功注册的好友，每人奖励你 100 次调用。所有奖励在北京时间零点清零，不改变每分钟限额。</p>
 {{if .Reward.Code}}<pre id="invite">{{.Base}}/register?ref={{.Reward.Code}}</pre><button data-copy="invite">复制邀请链接</button>{{else}}<form action="/action" method="post">{{template "captcha" .}}<button name="op" value="invite">生成专属链接</button></form>{{end}}</details>
 <a href="/developer">开发者入驻与投稿 →</a></article>{{end}}

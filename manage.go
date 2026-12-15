@@ -188,6 +188,12 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 				return bad
 			}
 		}
+		if !validGroup(a.Group) && a.Group != items[i].Group {
+			return bad
+		}
+		if e := setSchedule(t, r, &a); e != nil {
+			return e
+		}
 		items[i] = a
 		if e := put(t, "catalog-v4", true); e != nil {
 			return e
@@ -290,7 +296,7 @@ func keys(t *bolt.Tx, u User, op, k string) error {
 		for i, v := range u.Keys {
 			if v == k {
 				u.Keys = append(u.Keys[:i], u.Keys[i+1:]...)
-				if e := t.Bucket([]byte("site")).Delete([]byte("key:" + k)); e != nil {
+				if e := replaceKey(t, k, ""); e != nil {
 					return e
 				}
 				return saveUser(t, u)

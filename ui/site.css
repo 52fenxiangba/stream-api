@@ -128,3 +128,20 @@ nav{gap:18px}
 @media(max-width:370px){.picklist b{display:none}.studioChart{font-size:10px}}
 
 .verifySteps{display:grid;grid-template-columns:1fr 1.25fr;gap:20px;align-items:start;max-width:950px;margin:20px auto}.verifySteps .login{margin:0;max-width:none;min-width:0}.verifySteps h2{font-size:20px}@media(max-width:760px){.verifySteps{grid-template-columns:1fr}}
+
+.filters button[data-icon]:not([data-icon=""])::before{content:attr(data-icon) " "}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;font-size:14px;gap:5px;margin-block:16px}.calendar span:not(:empty){padding:6px 0;border-radius:8px;background:var(--wash)}.calendar b{color:var(--accent)}
+body[data-theme=forest]{--accent:#216042;--wash:#e1f1e6;--bg:#f4f8f2}
+body[data-theme=sunset]{--accent:#994022;--wash:#fce9df;--bg:#fdf7f3}
+body[data-theme=journal]{--accent:#334a86;--wash:#edf0fc}
+.forest .hero,.sunset .hero{background:linear-gradient(109deg,#113d31,#287459);color:white}
+.sunset .hero{background:linear-gradient(110deg,#682c36,#b64d22)}
+.forest .hero p,.forest .hero small,.sunset .hero p,.sunset .hero small{color:#fff}
+.forest .card{border-radius:10px 28px}.sunset .card{border-top:3px solid var(--accent)}
+body[style*="--brand-color"]{--accent:color-mix(in srgb,var(--brand-color) 49%,black)}
+@media(prefers-color-scheme:dark){body[data-theme]:not([data-theme=""]){--wash:#233442;--bg:#0e1b25;--accent:color-mix(in srgb,var(--brand-color,#44c8bf) 37%,white)}}
+
+.forest .hero{background:linear-gradient(90deg,#113d31 22%,transparent 73%),url(/ui/ridges.svg) right center/auto 100% no-repeat,#287459}
+.sunset .hero{background:linear-gradient(90deg,#682c36 25%,transparent 72%),url(/ui/dusk.svg) right center/auto 100% no-repeat,#c55a38}
+@media(max-width:780px){.forest .hero,.sunset .hero{background-size:100% 100%,auto 76%,auto;background-position:center,right bottom,center}}
+@media(max-width:520px){.forest .hero,.sunset .hero{background-size:100% 100%,auto 46%,auto;background-position:center,right top,center}}

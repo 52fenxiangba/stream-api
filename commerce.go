@@ -126,7 +126,7 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				continue
 			}
 			count := num("count")
-			if a.Off || missing(a) || a.Fee <= 0 || num("fee") != a.Fee || count != 1 && count != 10 && count != 100 || !a.eligible(u) {
+			if a.closed() || missing(a) || a.Fee <= 0 || num("fee") != a.Fee || count != 1 && count != 10 && count != 100 || !a.eligible(u) {
 				return bad
 			}
 			cost := count * a.Fee

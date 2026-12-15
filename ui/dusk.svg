@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280">
+<defs><linearGradient id="glow" x2="0" y2="1"><stop stop-color="#ffe9b2"/><stop offset="1" stop-color="#ff8856"/></linearGradient>
+<path id="wave" d="M0 0q180-32 360 0t360 0" fill="none" stroke="#ffc093"/></defs>
+<circle cx="493" cy="147" r="99" fill="url(#glow)"/><g fill="none" stroke="#ffdbb4" opacity=".4"><circle cx="493" cy="147" r="118"/><circle cx="493" cy="147" r="140"/><circle cx="493" cy="147" r="170"/></g>
+<path d="M0 184Q180 90 348 146T720 122V280H0Z" fill="#ab4a45"/><path d="M0 131Q107 117 289 183T720 146V280H0Z" fill="#773347"/>
+<path d="M0 211Q190 157 327 216T720 184V280H0Z" fill="#492538"/>
+<use href="#wave" y="180" opacity=".42"/><use href="#wave" y="190" opacity=".42"/><use href="#wave" y="200" opacity=".42"/><use href="#wave" y="210" opacity=".42"/><use href="#wave" y="220" opacity=".42"/><use href="#wave" y="230" opacity=".42"/><use href="#wave" y="240" opacity=".42"/><use href="#wave" y="250" opacity=".42"/><use href="#wave" y="260" opacity=".42"/><use href="#wave" y="270" opacity=".42"/><use href="#wave" y="280" opacity=".42"/><use href="#wave" y="290" opacity=".42"/>
+</svg>

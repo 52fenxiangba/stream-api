@@ -402,6 +402,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "rule", "verify", "group", "dropgroup", "certify":
+			return platformAction(t, u, r, op)
 		case "role", "profile", "bind":
 			if op == "profile" && (portrait != "" || f("remove") == "1") {
 				if e := put(t, "avatar:"+u.Name, portrait); e != nil {
@@ -430,10 +432,11 @@ func action(w http.ResponseWriter, r *http.Request) {
 		case "redeem":
 			return redeem(t, u, f("code"))
 		case "rotate":
-			if e := t.Bucket([]byte("site")).Delete([]byte("key:" + u.Key)); e != nil {
+			next := rand.Text()
+			if e := replaceKey(t, u.Key, next); e != nil {
 				return e
 			}
-			u.Key = rand.Text()
+			u.Key = next
 			return saveUser(t, u)
 		}
 		if !u.Admin {
@@ -474,7 +477,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo("/admin/payouts")
 		return
 	}
-	if op == "apply" {
+	if op == "verify" || op == "apply" {
 		goTo("/developer")
 		return
 	}

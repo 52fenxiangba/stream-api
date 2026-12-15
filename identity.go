@@ -198,15 +198,19 @@ func recoverPassword(t *bolt.Tx, addr, code, pass string) error {
 	if v.Name == "" || v.Staff() || v.Disabled || v.Email != addr {
 		return bad
 	}
-	for _, k := range append(v.Keys, v.Key) {
-		if e := t.Bucket([]byte("site")).Delete([]byte("key:" + k)); e != nil {
+	next := rand.Text()
+	if e := replaceKey(t, v.Key, next); e != nil {
+		return e
+	}
+	for _, k := range v.Keys {
+		if e := replaceKey(t, k, ""); e != nil {
 			return e
 		}
 	}
 	v.Salt = rand.Text()
 	v.Hash = hash(pass, v.Salt)
 	v.Revision = rand.Text()
-	v.Key = rand.Text()
+	v.Key = next
 	v.Keys = nil
 	if e := event(t, "audit", "邮箱重置密码并更换密钥 · "+name); e != nil {
 		return e
