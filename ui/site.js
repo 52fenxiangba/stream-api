@@ -52,6 +52,12 @@ if(search){
  for(const b of lib.querySelectorAll('.star')){
  const key=scope+'star:'+b.dataset.id
  function mark(on){b.setAttribute('aria-pressed',on);b.textContent=on?'★':'☆'}
+ const modal=document.getElementById('favoriteDialog')
+ if(modal){
+ mark(b.getAttribute('aria-pressed')==='true')
+ b.onclick=()=>{modal.querySelector('input[name=id]').value=b.dataset.id;modal.querySelector('h2').textContent=(b.textContent==='☆'?'收藏到账号 · ':'取消账号收藏 · ')+b.dataset.id;modal.showModal()}
+ continue
+ }
  try{mark(localStorage.getItem(key)==='1')}catch{mark(false)}
  b.onclick=()=>{const on=b.textContent==='☆';mark(on);try{localStorage.setItem(key,on?'1':'0')}catch{}const prev=folder.value;rebuild();folder.value=prev;if(folder.selectedIndex<0)folder.selectedIndex=0;filter()}
  }
@@ -94,7 +100,7 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
  out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
  }catch{out.textContent='请求失败，请稍后重试'}finally{button.disabled=false}
 })
-const dialog=document.querySelector('dialog')
+const dialog=document.querySelector('dialog:not(#favoriteDialog)')
 if(dialog&&sessionStorage.getItem('notice')!==dialog.textContent){dialog.showModal();sessionStorage.setItem('notice',dialog.textContent)}
 
 

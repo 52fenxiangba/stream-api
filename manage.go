@@ -16,12 +16,13 @@ type Plan struct {
 	Name        string
 	Days, Price int
 	Super       bool
+	Perks       Perks
 }
 
 func plans(t *bolt.Tx) []Plan {
 	p := read[[]Plan](t, "plans")
 	if p == nil {
-		p = []Plan{{"VIP 月卡", 30, 990, false}, {"VIP 季卡", 90, 2590, false}, {"VIP 年卡", 365, 9990, false}, {"SVIP 月卡", 30, 2990, true}}
+		p = []Plan{{"VIP 月卡", 30, 990, false, Perks{}}, {"VIP 季卡", 90, 2590, false, Perks{}}, {"VIP 年卡", 365, 9990, false, Perks{}}, {"SVIP 月卡", 30, 2990, true, Perks{}}}
 	}
 	return p
 }
@@ -32,12 +33,13 @@ type Card struct {
 }
 
 func cardID(s string) string { return fmt.Sprintf("voucher:%x", sha256.Sum256([]byte(s))) }
-func grant(u *User, days int, super bool) error {
-	if u.VIP() && !u.Admin && u.Super != super {
+func grant(u *User, days int, super bool, tier Perks) error {
+	if u.VIP() && !u.Admin && (u.Super != super || u.Perks != tier) {
 		return fmt.Errorf("会员有效期内仅可续费同级套餐")
 	}
 	u.Until = max(time.Now().Unix(), u.Until) + int64(days)*86400
 	u.Super = super
+	u.Perks = tier
 	return nil
 }
 func buy(t *bolt.Tx, u User, r *http.Request) error {
@@ -57,7 +59,7 @@ func buy(t *bolt.Tx, u User, r *http.Request) error {
 	if u.Balance < v.Price {
 		return fmt.Errorf("余额不足，请先充值")
 	}
-	if e := grant(&u, v.Days, v.Super); e != nil {
+	if e := grant(&u, v.Days, v.Super, v.Perks); e != nil {
 		return e
 	}
 	u.Balance -= v.Price
@@ -77,7 +79,7 @@ func redeem(t *bolt.Tx, u User, s string) error {
 	if c.Type == "余额" {
 		amount = c.Value
 		u.Balance += amount
-	} else if e := grant(&u, c.Value, c.Type == "SVIP"); e != nil {
+	} else if e := grant(&u, c.Value, c.Type == "SVIP", Perks{}); e != nil {
 		return e
 	}
 	if e := t.Bucket([]byte("site")).Delete([]byte(k)); e != nil {
@@ -89,6 +91,14 @@ func redeem(t *bolt.Tx, u User, s string) error {
 	return saveUser(t, u)
 }
 func ledger(t *bolt.Tx, u User, reason string, delta int) error {
+	if delta < 0 {
+		w := read[Warning](t, "warn:"+u.Name)
+		if w.On && u.Balance <= w.Balance && u.Balance-delta > w.Balance {
+			if e := event(t, "mail:"+u.Name, "余额预警 · 当前余额 ¥"+money(u.Balance)); e != nil {
+				return e
+			}
+		}
+	}
 	if delta < 0 && strings.HasPrefix(reason, "购买 ") {
 		if e := activity(t, u.Name, 0, 0, -delta, 0); e != nil {
 			return e
@@ -207,7 +217,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 			return bad
 		}
 		if days > 0 {
-			if e := grant(&u, days, f("super") != ""); e != nil {
+			if e := grant(&u, days, f("super") != "", Perks{}); e != nil {
 				return e
 			}
 		}
@@ -218,7 +228,13 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		return saveUser(t, u)
 	case "plan":
 		p := plans(t)
-		v := Plan{f("name"), num("days"), num("price"), f("super") != ""}
+		v := Plan{f("name"), num("days"), num("price"), f("super") != "", Perks{}}
+		if name := strings.TrimSpace(f("tier")); name != "" {
+			v.Perks = Perks{name, num("daily"), num("minute"), num("keys"), num("logs")}
+			if !v.Perks.valid() {
+				return bad
+			}
+		}
 		if v.Name == "" || len(v.Name) > 60 || v.Days < 1 || v.Days > 3650 || v.Price < 1 || v.Price > 1000000 {
 			return bad
 		}
@@ -264,6 +280,9 @@ func (a API) Configurable() bool {
 	return a.Endpoint != "" || a.ID == "geo" || a.ID == "oil" || a.ID == "phone" || a.ID == "icp"
 }
 func (u User) KeyLimit() int {
+	if u.VIP() && u.Perks.Name != "" {
+		return u.Perks.Keys
+	}
 	if !u.VIP() {
 		return 1
 	}

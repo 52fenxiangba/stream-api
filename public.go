@@ -19,22 +19,10 @@ func robots(w http.ResponseWriter, r *http.Request) {
 }
 func sitemap(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
-	fmt.Fprintf(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>%s/</loc></url>`, base)
-	fmt.Fprintf(w, "<url><loc>%s/guide</loc></url>", base)
+	fmt.Fprint(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`)
 	db.View(func(t *bolt.Tx) error {
-		fmt.Fprintf(w, "<url><loc>%s/ranking</loc></url>", base)
-		groups := map[string]bool{}
-		for _, a := range list(t) {
-			if !a.closed() && !a.Missing && !a.NoIndex {
-				if !groups[a.Group] {
-					groups[a.Group] = true
-					fmt.Fprintf(w, "<url><loc>%s%s</loc></url>", base, html.EscapeString(categoryURL(a.Group)))
-				}
-				if findTutorial(a.ID).ID != "" {
-					fmt.Fprintf(w, "<url><loc>%s/guide/%s</loc></url>", base, a.ID)
-				}
-				fmt.Fprintf(w, "<url><loc>%s/docs/%s</loc></url>", base, a.ID)
-			}
+		for _, p := range indexPages(t) {
+			fmt.Fprintf(w, "<url><loc>%s</loc></url>", html.EscapeString(base+p.Path))
 		}
 		return nil
 	})

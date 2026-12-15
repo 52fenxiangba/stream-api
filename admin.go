@@ -17,6 +17,7 @@ var adminMenu = []menuItem{
 	{"live", "实时大屏", "", "M3 3h18v14H3z M7 21h10 M7 11l3-3 3 4 4-5"},
 	{"apis", "接口管理", "接口服务", "M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"},
 	{"groups", "分类管理", "", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"},
+	{"bulk", "批量操作", "", "M3 6h18M3 12h18M3 18h18"},
 	{"new", "新增接口", "", "M12 4v16M4 12h16"},
 	{"verification", "开发者实名", "", "M3 4h18v16H3z M7 12l3 3 7-7"},
 	{"submissions", "投稿审核", "", "M4 3h16v18H4z M8 12l3 3 5-6"},
@@ -31,11 +32,14 @@ var adminMenu = []menuItem{
 	{"payouts", "提现审核", "", "M3 5h18v14H3z M7 12h10"},
 	{"support", "工单与消息", "", "M3 4h18v13H8l-5 4z"},
 	{"cards", "卡密生成", "", "M2 5h20v14H2z M2 10h20M6 15h4"},
+	{"channels", "支付渠道", "", "M3 5h18v14H3z M3 10h18"},
 	{"orders", "订单管理", "", "M5 3h14v18l-4-2-3 2-3-2-4 2z M9 8h6M9 13h6"},
 	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
 	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
 	{"audit", "操作日志", "", "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"},
+	{"posts", "资讯与教程", "", "M4 3h16v18H4z M8 8h8M8 13h6"},
+	{"baidu", "百度推送", "", "M4 12h16M14 6l6 6-6 6"},
 	{"seo", "SEO 管理", "", "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6"},
 	{"backup", "备份与升级", "", "M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"},
 }
@@ -80,6 +84,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		opsPage(t, &p)
 		commercePage(t, &p)
 		platformPage(t, &p)
+		growthPage(t, r, &p)
 		switch p.Tab {
 		case "overview", "apis":
 			p.Items = list(t)
@@ -168,6 +173,14 @@ func adminReturn(op string) string {
 		return "/admin/staff"
 	case "review":
 		return "/admin/submissions"
+	case "channel":
+		return "/admin/channels"
+	case "bulk":
+		return "/admin/bulk"
+	case "post":
+		return "/admin/posts"
+	case "indexed", "pushconfig":
+		return "/admin/baidu"
 	case "moderate":
 		return "/admin/feedback"
 	case "seo":

@@ -170,6 +170,9 @@ func maintenanceLoop() {
 				log.Print(e)
 			}
 		}
+		if e := pushPages(); e != nil {
+			log.Print(e)
+		}
 		if e := probeOnce(); e != nil {
 			log.Print(e)
 		}

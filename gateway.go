@@ -131,6 +131,9 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 			day, minute = 50000, 300
 		}
 	}
+	if u.VIP() && u.Perks.Name != "" {
+		day, minute = u.Perks.Daily, u.Perks.Minute
+	}
 	k := "quota:" + name
 	v := read[struct {
 		Date         string
@@ -154,6 +157,18 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	}
 	v.Count++
 	v.Daily++
+	if u.Name != "" {
+		w := read[Warning](t, "warn:"+u.Name)
+		if w.On && day-v.Daily <= w.Quota && w.Last != v.Date {
+			w.Last = v.Date
+			if e := put(t, "warn:"+u.Name, w); e != nil {
+				return e
+			}
+			if e := event(t, "mail:"+u.Name, fmt.Sprintf("额度预警 · 今日剩余 %d 次", day-v.Daily)); e != nil {
+				return e
+			}
+		}
+	}
 	return put(t, k, v)
 }
 
@@ -306,6 +321,9 @@ func event(t *bolt.Tx, key, line string) error {
 func (u User) LogDays() int {
 	if !u.VIP() {
 		return 1
+	}
+	if u.Perks.Name != "" && !u.Admin {
+		return u.Perks.Logs
 	}
 	if u.Super || u.Admin {
 		return 30

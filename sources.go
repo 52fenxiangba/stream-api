@@ -261,6 +261,11 @@ func source(a API, q string) (any, int) {
 					return dataTool(a.ID, q)
 				}
 			}
+			for _, entry := range analysisTools {
+				if a.ID == entry.ID {
+					return analysisResult(a.ID, q)
+				}
+			}
 			return tools(a.ID, q)
 		}
 	}

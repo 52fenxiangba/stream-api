@@ -19,6 +19,7 @@ import (
 )
 
 type User struct {
+	Perks                                    Perks
 	Nick, Bio, Avatar, Email, Role, Revision string
 	Keys                                     []string
 	Super                                    bool
@@ -39,6 +40,9 @@ func (u User) Expiry() string {
 	prefix := "VIP 至 "
 	if u.Super {
 		prefix = "SVIP 至 "
+	}
+	if u.Perks.Name != "" {
+		prefix = u.Perks.Name + " 至 "
 	}
 	return prefix + time.Unix(u.Until, 0).In(zone).Format("2006-01-02 15:04")
 }
@@ -177,7 +181,7 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	}
 	if p.Path == "/register" || p.Path == "/login" || p.Path == "/admin/login" || p.Path == "/developer" || p.Path == "/member" || p.Path == "/sponsor" {
 		challenge(p)
-		p.Channels = channels()
+		p.Channels = channels(t)
 	}
 }
 func passwordOK(u User, pass string) bool {
@@ -324,13 +328,15 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo(adminReturn(op))
 		return
 	}
-	if u.Admin && (op == "upgrade" || op == "rollback" || op == "snapshot") {
+	if u.Admin && (op == "upgrade" || op == "rollback" || op == "snapshot" || op == "drill" || op == "version") {
 		if !passwordOK(u, f("pass")) {
 			bad("请重新核对管理员密码")
 			return
 		}
 		var e error
-		if op == "snapshot" {
+		if op == "drill" || op == "version" {
+			e = runCheck(op, f("file"), u.Name)
+		} else if op == "snapshot" {
 			e = snapshot("backups", false)
 		} else {
 			e = changeVersion(op)
@@ -402,6 +408,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "warn", "favorite", "bulk", "channel", "post", "pushconfig", "indexed":
+			return growthAction(t, u, r, op)
 		case "rule", "verify", "group", "dropgroup", "certify":
 			return platformAction(t, u, r, op)
 		case "role", "profile", "bind":
@@ -469,7 +477,11 @@ func action(w http.ResponseWriter, r *http.Request) {
 		bad(e.Error())
 		return
 	}
-	if op == "pack" {
+	if op == "favorite" && f("home") == "1" {
+		goTo("/#library")
+		return
+	}
+	if op == "pack" || op == "favorite" {
 		goTo("/docs/" + f("id"))
 		return
 	}

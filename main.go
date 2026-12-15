@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Growth
 	Platform
 	Studio
 	MailOn, Sent bool
@@ -101,9 +102,18 @@ func page(w http.ResponseWriter, r *http.Request) {
 		commercePage(t, &p)
 		studio(t, &p)
 		platformPage(t, &p)
+		growthPage(t, r, &p)
 		return nil
 	})
 
+	if r.PathValue("slug") != "" && p.Article.Slug == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if p.Path == "/member" && p.Me.Name != "" && r.URL.Query().Get("export") == "csv" {
+		logCSV(w, p.Usage)
+		return
+	}
 	if r.PathValue("lesson") != "" && p.Lesson.ID == "" {
 		http.NotFound(w, r)
 		return
@@ -188,6 +198,8 @@ func routes() http.Handler {
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /category/{group}", page)
+	m.HandleFunc("GET /posts", page)
+	m.HandleFunc("GET /posts/{slug}", page)
 	m.HandleFunc("GET /guide/{lesson}", page)
 	m.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) { jsonReply(w, 404, "接口不存在") })
 	m.HandleFunc("GET /v1/{id}", call)

@@ -15,6 +15,11 @@ func TestRenderedPages(t *testing.T) {
 	if e := db.Update(func(tx *bolt.Tx) error { return saveUser(tx, User{Name: "admin", Key: "fixture", Admin: true}) }); e != nil {
 		t.Fatal(e)
 	}
+	if e := db.Update(func(tx *bolt.Tx) error {
+		return put(tx, "post:first-request", Post{Slug: "first-request", Title: "如何调用均方根接口", Kind: "教程", Summary: "从在线调试开始，输入逗号分隔的数值，检查返回状态和计算结果，完成首次接口调用。", Body: "在接口目录搜索均方根，打开在线调试。\n\n输入 3,4 并发送请求。状态码 200 表示调用成功，data 字段是两个数的平方均值开方后的结果。", Updated: stamp(), Revision: uuid(), Live: true})
+	}); e != nil {
+		t.Fatal(e)
+	}
 	sid := issue("session:admin", 600)
 	if theme := os.Getenv("TEST_THEME"); theme == "journal" || theme == "forest" || theme == "sunset" {
 		if e := db.Update(func(tx *bolt.Tx) error {
@@ -29,13 +34,16 @@ func TestRenderedPages(t *testing.T) {
 		}
 	}
 	m := routes()
-	for _, path := range []string{"/", "/member", "/admin", "/plans", "/docs/qr", "/login", "/sponsor", "/docs/resize"} {
+	for _, path := range []string{"/", "/admin/backup", "/member", "/admin", "/plans", "/docs/qr", "/login", "/sponsor", "/docs/resize"} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Header.Set("Cookie", "stream="+sid)
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, r)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), "</html>") {
 			t.Fatalf("render %s: %d", path, w.Code)
+		}
+		if path == "/admin/backup" && !strings.Contains(w.Body.String(), "程序版本 · v"+releaseVersion) {
+			t.Fatal("version label")
 		}
 		if path == "/login" {
 			src := regexp.MustCompile(`/captcha/[a-zA-Z0-9]+.png`).FindString(w.Body.String())

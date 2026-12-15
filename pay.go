@@ -52,11 +52,15 @@ func ready(c string) bool {
 	}
 	return c != "wx" || len(env("WX_KEY")) == 32
 }
-func channels() map[string]string {
+func channels(t *bolt.Tx) map[string]string {
 	m := map[string]string{}
-	for c, n := range map[string]string{"epay": "易支付", "alipay": "支付宝", "wx": "微信支付"} {
+	for c := range required {
+		cfg := channelPolicy(t, c)
+		if cfg.Off {
+			continue
+		}
 		if ready(c) {
-			m[c] = n
+			m[c] = fmt.Sprintf("%s · %d–%d 元", cfg.Label, cfg.Min, cfg.Max)
 		}
 	}
 	return m
@@ -121,12 +125,20 @@ func checkout(w http.ResponseWriter, r *http.Request, u User) {
 	notify := base + "/notify/" + c
 	subject := "溪流API" + o.Kind
 	fail := func() { http.Error(w, "下单失败，请检查商户配置或稍后重试", 502) }
-	if db.Update(func(t *bolt.Tx) error {
+	if err := db.Update(func(t *bolt.Tx) error {
+		cfg := channelPolicy(t, c)
+		if cfg.Off || amount < cfg.Min || amount > cfg.Max {
+			return errChannel
+		}
 		if e := indexOrder(t, o); e != nil {
 			return e
 		}
 		return put(t, "order:"+o.ID, o)
-	}) != nil {
+	}); err != nil {
+		if err == errChannel {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 		fail()
 		return
 	}

@@ -106,3 +106,14 @@ if(select('#previewTheme')){
  }
  form.oninput=paint;paint()
 }
+
+const batch=select('#bulkForm')
+if(batch){
+ const boxes=[...batch.querySelectorAll('[name=ids]')]
+ function refreshBatch(){select('#selectedCount').textContent=boxes.filter(x=>x.checked).length}
+ batch.onchange=refreshBatch
+ select('#bulkQuery').oninput=e=>{for(const box of boxes)box.parentNode.hidden=!box.parentNode.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase())}
+ select('#bulkAll').onclick=()=>{for(const box of boxes)if(!box.parentNode.hidden)box.checked=true;refreshBatch()}
+ select('#bulkClear').onclick=()=>{for(const box of boxes)box.checked=false;refreshBatch()}
+ batch.onsubmit=()=>confirm('对已选的 '+select('#selectedCount').textContent+' 项执行'+batch.elements.mode.selectedOptions[0].textContent+'？包含已选但被筛选隐藏的项目。')
+}

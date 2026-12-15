@@ -95,5 +95,5 @@ func apiExports(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(docMap{"info": docMap{"name": name, "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "variable": []docMap{{"key": "baseUrl", "value": base}, {"key": "apiKey", "value": ""}}, "item": collection})
 		return
 	}
-	enc.Encode(docMap{"openapi": "3.0.3", "info": docMap{"title": name, "version": "1.5.0"}, "servers": []docMap{{"url": base}}, "paths": paths, "components": docMap{"securitySchemes": docMap{"ApiKey": docMap{"type": "apiKey", "in": "header", "name": "X-API-Key"}}, "schemas": docMap{"Result": docMap{"type": "object", "properties": docMap{"code": docMap{"type": "integer"}, "data": docMap{"nullable": true}}}}}})
+	enc.Encode(docMap{"openapi": "3.0.3", "info": docMap{"title": name, "version": releaseVersion}, "servers": []docMap{{"url": base}}, "paths": paths, "components": docMap{"securitySchemes": docMap{"ApiKey": docMap{"type": "apiKey", "in": "header", "name": "X-API-Key"}}, "schemas": docMap{"Result": docMap{"type": "object", "properties": docMap{"code": docMap{"type": "integer"}, "data": docMap{"nullable": true}}}}}})
 }
