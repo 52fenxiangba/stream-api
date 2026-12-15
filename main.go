@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 )
@@ -17,6 +18,7 @@ var env = os.Getenv
 var base = env("SITE_URL")
 
 type Page struct {
+	Date                    string
 	Me                      User
 	Users                   []User
 	Orders                  []Order
@@ -31,7 +33,7 @@ type Page struct {
 }
 
 func page(w http.ResponseWriter, r *http.Request) {
-	p := Page{Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
+	p := Page{Date: updated, Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
 	db.View(func(t *bolt.Tx) error {
 		for _, a := range list(t) {
 			if a.Off && r.URL.Path != "/admin" {
@@ -68,6 +70,10 @@ func main() {
 	if base == "" {
 		base = "http://127.0.0.1:8080"
 	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "http" && u.Scheme != "https" {
+		log.Fatal("SITE_URL 请使用不带路径和末尾斜线的站点地址")
+	}
 	var e error
 	db, e = bolt.Open("stream.db", 0600, &bolt.Options{Timeout: time.Second})
 	if e != nil {
@@ -87,7 +93,11 @@ func main() {
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })
-	m.Handle("GET /ui/", http.FileServerFS(files))
+	for _, file := range []string{"site.css", "site.js", "river.svg"} {
+		m.Handle("GET /ui/"+file, http.FileServerFS(files))
+	}
+	m.HandleFunc("GET /robots.txt", robots)
+	m.HandleFunc("GET /sitemap.xml", sitemap)
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /v1/{id}", call)
@@ -102,6 +112,10 @@ func main() {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		if !allowed(r) {
+			http.Error(w, "请求过于频繁，请稍后重试", 429)
+			return
+		}
 		m.ServeHTTP(w, r)
 	}), ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}).ListenAndServe())
 }

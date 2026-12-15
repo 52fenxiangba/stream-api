@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,8 +82,8 @@ func cookie(r *http.Request) string {
 	return c.Value
 }
 func current(t *bolt.Tx, r *http.Request) User {
-	name := strings.TrimPrefix(lookup(cookie(r), false), "session:")
-	if k := r.Header.Get("X-API-Key"); k != "" {
+	name, _ := strings.CutPrefix(lookup(cookie(r), false), "session:")
+	if k := r.Header.Get("X-API-Key"); k != "" && strings.HasPrefix(r.URL.Path, "/v1/") {
 		name = read[string](t, "key:"+k)
 	}
 	u := read[User](t, "user:"+name)
@@ -159,6 +160,7 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 			}
 		}
 	}
+	sort.Slice(p.Orders, func(i, j int) bool { return p.Orders[i].Created > p.Orders[j].Created })
 	if p.Path != "/" && p.Item.ID == "" {
 		challenge(p)
 		p.Channels = channels()
@@ -167,7 +169,11 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 func action(w http.ResponseWriter, r *http.Request) {
 	f := r.PostFormValue
 	op := f("op")
-	bad := func(s string) { http.Error(w, s, 400) }
+	bad := func(s string) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(400)
+		tpl.ExecuteTemplate(w, "error.html", s)
+	}
 	goTo := func(s string) { http.Redirect(w, r, s, 303) }
 	if op == "logout" {
 		lookup(cookie(r), true)

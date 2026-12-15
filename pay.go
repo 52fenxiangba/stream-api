@@ -285,6 +285,12 @@ func notify(w http.ResponseWriter, r *http.Request) {
 		trade = v.Get("trade_no")
 		status := v.Get("trade_status")
 		if c == "epay" {
+			for k, values := range v {
+				if strings.ContainsAny(k, "&=") || strings.Contains(values[0], "&") {
+					fail()
+					return
+				}
+			}
 			if v.Get("pid") != env("EPAY_PID") || status != "TRADE_SUCCESS" || subtle.ConstantTimeCompare([]byte(epay(v)), []byte(v.Get("sign"))) != 1 {
 				fail()
 				return

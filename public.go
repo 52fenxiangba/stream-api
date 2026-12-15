@@ -1,0 +1,61 @@
+package main
+
+import (
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+var updated = "2026-12-15"
+
+func robots(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain")
+	fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /member\nDisallow: /v1/\nSitemap: %s/sitemap.xml\n", base)
+}
+func sitemap(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/xml")
+	fmt.Fprintf(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>%s/</loc></url>`, base)
+	db.View(func(t *bolt.Tx) error {
+		for _, a := range list(t) {
+			if !a.Off {
+				fmt.Fprintf(w, "<url><loc>%s/docs/%s</loc></url>", base, a.ID)
+			}
+		}
+		return nil
+	})
+	fmt.Fprint(w, "</urlset>")
+}
+
+var requests = map[string]int{}
+var minute int64
+var mu sync.Mutex
+
+func allowed(r *http.Request) bool {
+	if r.URL.Path != "/action" && !strings.HasPrefix(r.URL.Path, "/v1/") {
+		return true
+	}
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if env("TRUST_LOCAL_PROXY") == "1" && net.ParseIP(ip).IsLoopback() {
+		if real := net.ParseIP(r.Header.Get("X-Real-IP")); real != nil {
+			ip = real.String()
+		}
+	}
+	limit := 120
+	if r.URL.Path == "/action" {
+		ip = "action/" + ip
+		limit = 20
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	now := time.Now().Unix() / 60
+	if minute != now {
+		clear(requests)
+		minute = now
+	}
+	requests[ip]++
+	return requests[ip] <= limit
+}

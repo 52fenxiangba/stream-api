@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var db *bolt.DB
@@ -41,6 +43,8 @@ type API struct {
 }
 
 var catalog = []API{
+	{"github", "开发工具", "git", "GitHub 仓库", "查看公开仓库的主要语言、星标和分支数量。", "golang/go", "所有者/仓库名 → language、stargazers_count、forks_count", false, false, 0, 0},
+	{"npm", "开发工具", "N", "npm 最新版本", "查询未带作用域的公开 npm 包，获取最新版本和许可证。", "react", "包名 → name、version、license", false, false, 0, 0},
 	{"rate", "生活数据", "¥", "参考汇率", "查询指定货币兑人民币的最近参考汇率。数据来自 Frankfurter，仅供参考。", "USD", "三位货币代码 → date 日期、rate 汇率", false, false, 0, 0},
 	{"json", "开发工具", "{}", "JSON 格式化", "校验并缩进 JSON，保留数字精度。", "{\"city\":\"上海\",\"ok\":true}", "JSON 字符串 → 格式化文本", false, false, 0, 0},
 	{"sha256", "编码转换", "#", "SHA-256 摘要", "对 UTF-8 文本计算 64 位十六进制摘要，可用于内容校验。", "Hello", "文本 → 摘要", false, false, 0, 0},
@@ -68,6 +72,34 @@ func run(id, q string) (any, int) {
 		return "请提供 1–4096 字节的 q 参数", 400
 	}
 	switch id {
+	case "github", "npm":
+		endpoint := "https://registry.npmjs.org/" + q + "/latest"
+		fields := []string{"name", "version", "license"}
+		if id == "github" {
+			if !regexp.MustCompile(`^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,99}$`).MatchString(q) {
+				break
+			}
+			endpoint = "https://api.github.com/repos/" + q
+			fields = []string{"full_name", "language", "stargazers_count", "forks_count"}
+		} else if !regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,213}$`).MatchString(q) {
+			break
+		}
+		res, err := client.Get(endpoint)
+		if err == nil {
+			defer res.Body.Close()
+			if res.StatusCode == 404 {
+				return "未找到对应资源", 404
+			}
+			var v map[string]any
+			if res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 1048576)).Decode(&v) == nil && v[fields[0]] != nil {
+				out := map[string]any{}
+				for _, key := range fields {
+					out[key] = v[key]
+				}
+				return out, 200
+			}
+		}
+		return "上游服务暂不可用", 502
 	case "rate":
 		q = strings.ToUpper(q)
 		if !regexp.MustCompile("^[A-Z]{3}$").MatchString(q) || q == "CNY" {
@@ -89,14 +121,8 @@ func run(id, q string) (any, int) {
 		}
 		return "汇率服务暂不可用", 502
 	case "json":
-		var b strings.Builder
-		if json.Valid([]byte(q)) {
-			var v any
-			d := json.NewDecoder(strings.NewReader(q))
-			d.UseNumber()
-			d.Decode(&v)
-			out, _ := json.MarshalIndent(v, "", "  ")
-			b.Write(out)
+		var b bytes.Buffer
+		if json.Indent(&b, []byte(q), "", "  ") == nil {
 			return b.String(), 200
 		}
 	case "uuid":
@@ -125,7 +151,7 @@ func run(id, q string) (any, int) {
 		return base64.StdEncoding.EncodeToString([]byte(q)), 200
 	case "decode":
 		b, e := base64.StdEncoding.DecodeString(q)
-		if e == nil {
+		if e == nil && utf8.Valid(b) {
 			return string(b), 200
 		}
 	case "url":
@@ -140,10 +166,16 @@ var zone = time.FixedZone("CST", 28800)
 
 func list(t *bolt.Tx) []API {
 	a := read[[]API](t, "catalog")
-	if a == nil {
-		return append([]API(nil), catalog...)
+	items := append([]API(nil), catalog...)
+	for i, v := range items {
+		for _, old := range a {
+			if v.ID == old.ID {
+				items[i] = old
+				break
+			}
+		}
 	}
-	return a
+	return items
 }
 func call(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")

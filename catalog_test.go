@@ -4,7 +4,7 @@ import "testing"
 
 func TestCatalog(t *testing.T) {
 	for _, a := range catalog {
-		if a.ID == "rate" {
+		if a.ID == "rate" || a.ID == "github" || a.ID == "npm" {
 			continue
 		}
 		if _, s := run(a.ID, a.Sample); s != 200 {

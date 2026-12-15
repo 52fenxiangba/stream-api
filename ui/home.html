@@ -1,0 +1,9 @@
+{{define "home"}}
+<div class="hero"><small>STREAM　/　API LIBRARY</small><h1>探索接口</h1><p>{{len .Items}} 个可用接口　·　累计调用 {{.Total}} 次</p>
+<label class="search"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="search" aria-label="搜索接口" placeholder="搜索接口名称、用途或路径"></label></div>
+<div class="filters"><button aria-pressed="true">全部</button><button>开发工具</button><button>编码转换</button><button>生活数据</button><button>会员专享</button></div>
+<section id="library">{{range .Items}}<a class="card {{.ID}}" data-group="{{.Group}}" data-vip="{{.VIP}}" href="/docs/{{.ID}}">
+<div class="row"><b>{{.Icon}}</b><small>{{.Group}}</small><span>{{if .VIP}}会员专享{{else}}免费{{end}}</span></div>
+<h2>{{.Name}}</h2><p>{{.Desc}}</p>{{if or (eq .ID "json") (eq .ID "time") (eq .ID "base64")}}<pre>{{.Sample}}</pre>{{end}}
+<div class="row"><code>GET <em>/v1/{{.ID}}</em></code><i>↗</i></div></a>{{end}}</section>
+<p id="empty" hidden>未找到匹配接口，请切换分类或修改关键词。</p>{{end}}

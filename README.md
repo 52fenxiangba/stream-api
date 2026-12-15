@@ -1,0 +1,64 @@
+# 溪流 API
+
+Go 1.27.4，内嵌 HTML 模板、CSS、SVG 与原生浏览器脚本。业务逻辑和支付均用 Go 编写。单进程 bbolt 数据库，无需 Node 或 MySQL。适合小型站点，暂不支持多实例共用数据库。
+
+## 启动
+
+在独立的可写目录运行程序。首次启动前将 ADMIN_PASSWORD 设为至少 12 字节的随机密码。没有配置时不会生成管理员，公开注册保留 admin 用户名。初始化成功后可从环境中移除密码，后续设置不会覆盖现有密码。
+
+Windows PowerShell 7
+
+```powershell
+$env:ADMIN_PASSWORD = Read-Host -MaskInput '管理员初始密码'
+.\stream-api.exe
+```
+
+Linux amd64 / 宝塔
+
+```bash
+chmod 750 stream-api
+export SITE_URL=https://api.example.com
+export LISTEN=127.0.0.1:8080
+read -rsp '管理员初始密码 ' ADMIN_PASSWORD
+export ADMIN_PASSWORD
+./stream-api
+```
+
+源码可直接运行 go run . ，测试使用 go test ./... 和 go vet ./...。默认地址 http://127.0.0.1:8080，后台 /admin/login，用户名 admin。宝塔建议使用独立低权限用户托管进程，固定工作目录，用 HTTPS 反代到上述端口，保留 Host，SITE_URL 使用实际公网源地址，不加尾斜杠。若代理覆盖 X-Real-IP 为真实客户端 IP，且程序仅监听回环地址，才启用 TRUST_LOCAL_PROXY=1。
+
+数据保存在工作目录 stream.db，务必限制读取权限，尤其是 API 密钥。停服后复制该文件做备份，升级只换二进制文件。回滚时停服恢复匹配版本的程序与数据库，先核对新增交易。会话和验证码驻内存，重启后需要重新登录。不要将程序目录作为静态网站根目录。
+
+## 使用
+
+首页搜索或筛选分类，点击卡片查看中文文档、请求示例与在线调试。在会员中心查看或更换 X-API-Key。普通用户可调用免费接口，高级会员默认可批量生成 UUID。余额支付 9.90 元开通 30 天，续费累加。赞助单独统计。登录、注册、会员操作和管理操作使用五分钟一次性算术验证码，同一页面操作成功后获取新题。此验证码只能过滤简单脚本，公开运营应增加边缘防刷。
+
+```bash
+curl -G http://127.0.0.1:8080/v1/github --data-urlencode 'q=golang/go'
+curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
+```
+
+q 最多 4096 字节，GET 参数可能进入代理日志，请勿传入敏感信息。GitHub、npm、Frankfurter 查询会向对应服务发送查询对象，受上游可用性和配额限制。其他九项在本地计算。每 IP 每自然分钟限 120 次接口请求、20 次表单操作。统计包含已启用接口的失败请求，路由外拦截和限流不计入。后台可改名称、说明、上下架、会员权限，查看请求与失败数，停用账号、管理友链与查看订单。新增处理逻辑需修改 catalog.go 的 catalog 和 run，再编译。
+
+## 支付接入
+
+仅 SITE_URL 使用 HTTPS 且渠道必填变量齐全时显示入口。通过进程环境配置，密钥文件使用绝对路径，放在仓库和网站目录外。RSA 私钥使用无口令 PKCS#8 PEM，验签公钥使用 PKIX PEM，至少 2048 位。
+
+|渠道|环境变量|异步通知路径|
+|---|---|---|
+|易支付 V1|EPAY_URL 完整 HTTPS submit.php 地址、EPAY_PID、EPAY_KEY|/notify/epay|
+|支付宝电脑网站支付 RSA2|ALI_APP 应用 ID、ALI_SELLER 收款账号 ID、ALI_PRIVATE 应用私钥文件、ALI_PUBLIC 支付宝公钥文件|/notify/alipay|
+|微信 Native API v3 直连商户公钥模式|WX_APP、WX_MCH 商户号、WX_SERIAL 商户证书序列号、WX_PRIVATE 商户私钥文件、WX_PUBLIC 微信支付公钥文件、WX_PUBLIC_ID 微信支付公钥 ID、WX_KEY 32 字节 APIv3 密钥|/notify/wx|
+
+通知地址自动拼接 SITE_URL。配置商户授权域名和回调放行，确保服务器校时准确。易支付按传统 MD5 签名协议实现，需确认服务商参数和两位小数金额格式。支付页面跳转不入账，只认验签成功的异步通知。金额以分存储，交易去重、余额和订单状态在同一事务提交。下单失败或漏回调可能保留待支付订单，目前没有主动查单、退款和自动对账。正式收款前逐渠道小额实测成功、失败、重复回调与账单核对，确认商户产品允许相应用途。
+
+## 版本与检查
+
+- v0.1.0 目录、调试、统计原型。
+- v0.2.0 会员、管理、支付与赞助。
+- v0.3.0 增加外部数据、瀑布流、分类搜索、深色模式、限流、SEO 和交易测试。请使用第三版。
+
+百度 SEO 技能本地 check 检查首页及 12 个详情页。站点地图 /sitemap.xml，抓取说明 /robots.txt。上线后检查正式域名、反代和更新日期，再决定是否提交。更新内容时同步修改 public.go 的 updated。
+
+Apple Design 审查参考 layout.md › Visual hierarchy 的 “Order content by relative importance.” 和 buttons.md › Best practices 的 “Make buttons easy for people to use.”。先显示搜索与核心数据，操作控件最小高度 44 CSS 像素，窄屏改为单列，支持键盘焦点、深色与减少动画偏好。未做真机或读屏器认证。
+
+设计参考 [聚合数据](https://www.juhe.cn/docs/o1)、[Public APIs](https://github.com/public-apis/public-apis)、[Scalar](https://github.com/scalar/scalar)。数据服务见 [GitHub](https://docs.github.com/en/rest/repos/repos#get-a-repository)、[npm](https://github.com/npm/registry/blob/main/docs/responses/package-metadata.md)、[Frankfurter](https://frankfurter.dev/)。支付协议参考 [易支付](https://pay.yzfpay.com/doc/v1_legacy_api.html)、[支付宝](https://aipay.alipay.com/article/3763)、[微信支付](https://github.com/wechatpay-apiv3/wechatpay-go)。
