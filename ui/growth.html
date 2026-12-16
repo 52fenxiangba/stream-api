@@ -18,7 +18,7 @@
 <form action="/action" method="post"><label class="wide">查找接口<input id="draft-filter" type="search" placeholder="输入名称、分类或接口 ID"></label>
 <div class="wide" id="draft-list">{{range .Draftable}}<label><input type="checkbox" name="draft" value="{{.ID}}">{{.Group}} · {{.Name}} / {{.ID}}</label>{{else}}暂无可生成的接口{{end}}</div>
 <output id="draft-count">已选 0 个</output>{{template "captcha" .}}<button name="op" value="drafts">生成草稿</button></form></details></article>
-{{if .Editing.Slug}}<article><h2>已保存正文检查</h2>
+{{if .Editing.Slug}}<article><h2>已保存正文检查</h2><a href="/admin/ai?kind=post&amp;target={{.Editing.Slug}}">文章历史版本与恢复</a>
 <h3>候选接口内链</h3>{{range .Suggested}}<a href="{{.URL}}">{{.Text}} ↗</a>　{{else}}<p>暂无匹配。可在接口 SEO 中补充相关长尾词。</p>{{end}}
 <h3>站内相似文章</h3><small>对比连续五个字的重合度，列出达到 30% 的前五篇，含草稿。请人工核对示例和引用。</small>
 {{range .Similar}}<p>{{.Count}}% · <a href="?edit={{.ID}}">{{.Name}}</a></p>{{else}}<p>暂无达到阈值的文章。</p>{{end}}</article>{{end}}

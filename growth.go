@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.1.0"
+const releaseVersion = "3.2.0"
 
 type Perks struct {
 	Name                      string
@@ -310,8 +310,14 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 		if !postSlug.MatchString(id) || a.Kind != "资讯" && a.Kind != "教程" || a.Title == "" || len([]rune(a.Title)) > 24 || a.Summary == "" || len([]rune(a.Summary)) > 160 || a.Body == "" || len([]rune(a.Body)) > 20000 {
 			return bad
 		}
-		if read[Post](t, "post:"+id).Revision != f("revision") {
+		old := read[Post](t, "post:"+id)
+		if old.Revision != f("revision") {
 			return fmt.Errorf("短址已存在或文章已修改，请重新打开编辑页")
+		}
+		if old.Slug != "" {
+			if e := rememberContent(t, "post", id, postCopy(old), postCopy(a)); e != nil {
+				return e
+			}
 		}
 		return put(t, "post:"+id, a)
 	case "seotask":

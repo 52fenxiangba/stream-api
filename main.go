@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	AIPage
 	Directory
 	ContentStats
 	SearchData
@@ -202,6 +203,10 @@ func main() {
 		go pollPending()
 	}
 	connectCache()
+	if e = db.Update(recoverAI); e != nil {
+		log.Fatal(e)
+	}
+	go aiLoop()
 	go sendNotices()
 	go maintenanceLoop()
 	if hookURL() != "" {

@@ -2,7 +2,9 @@ package main
 
 import (
 	bolt "go.etcd.io/bbolt"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -19,6 +21,17 @@ func TestRenderedPages(t *testing.T) {
 		return put(tx, "post:first-request", Post{Slug: "first-request", Title: "如何调用均方根接口", Kind: "教程", Summary: "从在线调试开始，输入逗号分隔的数值，检查返回状态和计算结果，完成首次接口调用。", APIID: "rms", Body: "## 准备请求\n在接口目录搜索均方根，打开在线调试。\n```json\n{\"q\":\"3,4\"}\n```\n## 查看结果\n输入 3,4 并发送请求。状态码 200 表示调用成功，data 字段是两个数的平方均值开方后的结果。", Updated: stamp(), Revision: uuid(), Live: true})
 	}); e != nil {
 		t.Fatal(e)
+	}
+	if os.Getenv("TEST_AI") == "1" {
+		fakeWriter(t, sampleSEO())
+		if e := db.Update(func(tx *bolt.Tx) error {
+			return aiAction(tx, &http.Request{PostForm: url.Values{"kind": {"SEO"}, "target": {"length"}}}, "generate")
+		}); e != nil {
+			t.Fatal(e)
+		}
+		if e := processAI(aiConfig()); e != nil {
+			t.Fatal(e)
+		}
 	}
 	if os.Getenv("TEST_AUTH") == "1" {
 		mockSMS(t)

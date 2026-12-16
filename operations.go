@@ -149,41 +149,12 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 	items := definitions(t)
 	for i, a := range items {
 		if a.ID == f("id") {
-			if len([]rune(f("seo"))) > 60 || len([]rune(f("seodesc"))) > 200 || len([]rune(f("keywords"))) > 120 {
-				return fmt.Errorf("请缩短标题、描述或关键词")
+			if e := editSEO(&items[i], r); e != nil {
+				return e
 			}
-			if len([]rune(f("answertext"))) > 240 || len([]rune(f("usecase"))) > 240 {
-				return fmt.Errorf("简答和应用场景各限 240 字")
+			if e := rememberContent(t, "seo", a.ID, seoCopy(a), seoCopy(items[i])); e != nil {
+				return e
 			}
-			if r.PostForm.Has("longtail") {
-				var words []string
-				for _, word := range strings.Split(f("longtail"), "\n") {
-					word = strings.TrimSpace(word)
-					if word == "" || slices.Contains(words, word) {
-						continue
-					}
-					if len(words) >= 12 || len([]rune(word)) < 2 || len([]rune(word)) > 48 {
-						return fmt.Errorf("长尾词每行 2 至 48 字，最多 12 条")
-					}
-					words = append(words, word)
-				}
-				items[i].LongTail = strings.Join(words, "\n")
-			}
-			if r.PostForm.Has("faq") {
-				if _, err := parseFAQ(f("faq")); err != nil {
-					return err
-				}
-				if len(f("faq")) > 12000 {
-					return fmt.Errorf("常见问题过长")
-				}
-				items[i].FAQ = strings.TrimSpace(f("faq"))
-			}
-			items[i].Answer = strings.TrimSpace(f("answertext"))
-			items[i].UseCase = strings.TrimSpace(f("usecase"))
-			items[i].SEODesc = strings.TrimSpace(f("seodesc"))
-			items[i].SEO = strings.TrimSpace(f("seo"))
-			items[i].Keywords = strings.TrimSpace(f("keywords"))
-			items[i].NoIndex = f("noindex") != ""
 			if e := put(t, "catalog-v4", true); e != nil {
 				return e
 			}
@@ -191,6 +162,45 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 		}
 	}
 	return fmt.Errorf("找不到接口")
+}
+func editSEO(a *API, r *http.Request) error {
+	f := r.PostFormValue
+	if len([]rune(f("seo"))) > 60 || len([]rune(f("seodesc"))) > 200 || len([]rune(f("keywords"))) > 120 {
+		return fmt.Errorf("请缩短标题、描述或关键词")
+	}
+	if len([]rune(f("answertext"))) > 240 || len([]rune(f("usecase"))) > 240 {
+		return fmt.Errorf("简答和应用场景各限 240 字")
+	}
+	if r.PostForm.Has("longtail") {
+		var words []string
+		for _, word := range strings.Split(f("longtail"), "\n") {
+			word = strings.TrimSpace(word)
+			if word == "" || slices.Contains(words, word) {
+				continue
+			}
+			if len(words) >= 12 || len([]rune(word)) < 2 || len([]rune(word)) > 48 {
+				return fmt.Errorf("长尾词每行 2 至 48 字，最多 12 条")
+			}
+			words = append(words, word)
+		}
+		a.LongTail = strings.Join(words, "\n")
+	}
+	if r.PostForm.Has("faq") {
+		if _, err := parseFAQ(f("faq")); err != nil {
+			return err
+		}
+		if len(f("faq")) > 12000 {
+			return fmt.Errorf("常见问题过长")
+		}
+		a.FAQ = strings.TrimSpace(f("faq"))
+	}
+	a.Answer = strings.TrimSpace(f("answertext"))
+	a.UseCase = strings.TrimSpace(f("usecase"))
+	a.SEODesc = strings.TrimSpace(f("seodesc"))
+	a.SEO = strings.TrimSpace(f("seo"))
+	a.Keywords = strings.TrimSpace(f("keywords"))
+	a.NoIndex = f("noindex") != ""
+	return nil
 }
 func nextBatch(targets []API, offset int) ([]API, int) {
 	if offset < 0 || offset >= len(targets) {

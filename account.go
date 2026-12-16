@@ -519,6 +519,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			v.Disabled = !v.Disabled
 			v.Revision = rand.Text()
 			return saveUser(t, v)
+		case "generate", "discard-ai", "approve-ai", "restore-copy":
+			return aiAction(t, r, op)
 		case "meter", "api", "new", "plan", "cards", "adjust", "settings":
 			return manage(t, r, op, &codes)
 		case "link":
@@ -538,6 +540,18 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "favorite" && f("home") == "1" {
 		goTo("/#library")
+		return
+	}
+	if op == "approve-ai" {
+		goTo("/admin/ai?job=" + url.QueryEscape(f("id")))
+		return
+	}
+	if op == "restore-copy" {
+		if f("kind") == "post" {
+			goTo("/admin/posts?edit=" + url.QueryEscape(f("target")))
+		} else {
+			goTo("/admin/seo?q=" + url.QueryEscape(f("target")) + "#edit-" + url.PathEscape(f("target")))
+		}
 		return
 	}
 	if op == "meter" {

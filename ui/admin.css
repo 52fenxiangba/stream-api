@@ -136,3 +136,8 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 #draft-list label[hidden]{display:none}
 #draft-list label:has(:checked){background:var(--soft)}
 .trend-num{display:inline-block;width:14%;text-align:center;background:var(--soft);font-variant-numeric:tabular-nums}
+
+.ai-comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:18px}
+.ai-comparison>div{min-width:0;border-top:3px solid var(--accent);padding-top:12px}
+.ai-comparison pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.panel .ai-comparison h3{font-size:18px;margin:12px 0}

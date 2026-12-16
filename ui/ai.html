@@ -1,0 +1,44 @@
+{{define "ai-copy"}}
+<h3>{{or .Title "未设置独立标题"}}</h3>
+<p>{{or .Description "未设置独立描述"}}</p>
+{{if .Body}}<pre>{{.Body}}</pre>{{else}}
+<p>关键词　{{.Keywords}}</p><strong>长尾词</strong><pre>{{.LongTail}}</pre>
+<p>简答　{{.Answer}}</p><p>场景　{{.UseCase}}</p><strong>常见问题</strong><pre>{{.FAQ}}</pre>{{end}}
+{{end}}
+{{define "ai"}}
+{{if .VersionID}}<article><h2>{{.VersionID}} · 历史版本</h2>
+<p>保留最近 10 次修改前的文案。恢复后会留存当前文案，文章的发布状态和时间保持不变。已公开内容会立即更新。</p>
+{{range .Versions}}<details><summary>{{.At}} · {{or .Text.Title "未设置独立标题"}}</summary>
+{{template "ai-copy" .Text}}
+<form action="/action" method="post"><input type="hidden" name="kind" value="{{$.VersionKind}}"><input type="hidden" name="target" value="{{$.VersionID}}"><input type="hidden" name="current" value="{{$.CurrentHash}}"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="restore-copy">恢复此版本</button></form></details>
+{{else}}<p>暂无历史版本，修改文案后可在这里查看。</p>{{end}}</article>{{end}}
+{{with .SelectedJob}}<article><h2>{{.Name}} · {{.Kind}} · {{.State}}</h2>
+<p>{{.Model}} · 计划生成 {{.Due}}{{if .Day}} · 输入 {{.Input}} / 输出 {{.Output}} tokens{{end}} {{.Issue}}</p>
+{{if $.Comparison.After.Title}}<div class="ai-comparison">
+<div><strong>{{if eq .Kind "教程"}}本地教程模板{{else}}生成前{{end}}</strong>{{template "ai-copy" $.Comparison.Before}}</div>
+<div><strong>模型建议</strong>{{template "ai-copy" $.Comparison.After}}</div></div>{{end}}
+{{if or (eq .State "待审核") (eq .State "排队中")}}
+<p>请核对参数、访问条件和示例。应用 SEO 将更新公开文档。教程转为草稿后可在文章库编辑并定时发布。</p>
+<form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}
+{{if eq .State "待审核"}}<button name="op" value="approve-ai">{{if eq .Kind "教程"}}转为教程草稿{{else}}应用 SEO 文案{{end}}</button>{{end}}
+<button name="op" value="discard-ai">{{if eq .State "待审核"}}放弃建议{{else}}取消任务{{end}}</button></form>{{end}}
+{{if eq .State "已转草稿"}}<a href="/admin/posts?edit=ai-{{.ID}}">进入文章编辑页</a>{{end}}
+<a href="/admin/ai?kind=seo&amp;target={{.APIID}}">查看 SEO 历史版本</a></article>{{end}}
+<article><h2>模型与用量</h2>
+{{if .Generator.Ready}}<p>{{.Generator.Model}} · 每日最多 {{.Generator.Limit}} 次请求，失败也计入。每日北京时间零点重置。</p>
+{{else}}<p>生成未启用。请在服务器设置 AI_ENDPOINT、AI_MODEL、AI_API_KEY 和 AI_DAILY_CALLS 后重启程序。</p>{{end}}
+<details><summary>连接与计费设置</summary>
+<p>填入兼容 Chat Completions 的完整公网 HTTPS 请求地址。密钥只配置在服务器。AI_DAILY_CALLS 范围为 1 至 10000，填 0 关闭。</p>
+<p>AI_INPUT_PRICE 和 AI_OUTPUT_PRICE 分别为每百万输入和输出 tokens 的价格，单位为人民币分。未配置单价或服务商未返回用量的请求不计入估算，费用以实际账单为准。</p></details>
+{{range $i,$v:=.UsageDays}}{{if or (not $i) .Calls}}<p>{{.Day}} · {{.Calls}} 次请求 · {{.Failed}} 次失败 · 输入 {{.Input}} / 输出 {{.Output}} tokens · 已计价部分约 ¥{{.Estimate}} · {{.Unpriced}} 次未计价</p>{{end}}{{end}}</article>
+<article><h2>生成内容</h2><p>每批最多 20 个接口。仅发送所选接口的公开文档资料。生成结果需人工审核，不自动发布。</p>
+<form method="post" action="/action"><label>内容类型<select name="kind"><option>SEO</option><option>教程</option></select></label>
+<label>开始时间（北京时间，留空尽快生成）<input type="datetime-local" name="due"></label>
+<label class="wide">查找接口<input id="draft-filter" type="search" placeholder="输入名称、分类或接口 ID"></label>
+<div class="wide" id="draft-list">{{range .EligibleAI}}<label><input type="checkbox" name="target" value="{{.ID}}">{{.Group}} · {{.Name}} / {{.ID}}</label>{{end}}</div>
+<output id="draft-count">已选 0 个</output>
+<small>SEO 包括标题、描述、关键词、长尾词、简答、使用场景及常见问题。</small>
+{{template "captcha" .}}<button name="op" value="generate" {{if not .Generator.Ready}}data-locked disabled{{end}}>加入生成队列</button></form></article>
+<article><h2>任务队列</h2><a href="/admin/ai">刷新任务</a> · <a href="/admin/posts">文章库</a>
+{{range .GenerationJobs}}<p><a href="/admin/ai?job={{.ID}}">{{.Name}} · {{.Kind}} · {{.State}}</a><br>{{.Due}}　{{.Issue}}</p>{{else}}<p>暂无任务。可先选择一个接口生成并检查效果。</p>{{end}}</article>
+{{end}}

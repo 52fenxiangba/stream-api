@@ -234,12 +234,12 @@ if(probeFilter){
 
 const drafts=select('#draft-list')
 if(drafts){
- if(location.hash==='#tutorials')select('#tutorials').open=true
- const button=drafts.closest('form').querySelector('[value=drafts]')
+ if(location.hash==='#tutorials'&&select('#tutorials'))select('#tutorials').open=true
+ const button=drafts.closest('form').querySelector('[value=drafts],[value=generate]')
  function countDrafts(){
   const count=drafts.querySelectorAll(':checked').length
   select('#draft-count').textContent='已选 '+count+' / 20 个'
-  button.disabled=count<1||count>20
+  button.disabled=button.hasAttribute('data-locked')||count<1||count>20
  }
  select('#draft-filter').oninput=e=>{
   const q=e.target.value.trim().toLowerCase()
