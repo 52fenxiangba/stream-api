@@ -467,7 +467,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return saveSources(t, r)
 		case "authsettings":
 			return saveModes(t, u, r)
-		case "warn", "favorite", "bulk", "channel", "pushconfig", "seotask", "indexnow", "indexed":
+		case "drafts", "warn", "favorite", "bulk", "channel", "pushconfig", "seotask", "indexnow", "indexed":
 			return growthAction(t, u, r, op)
 		case "rule", "verify", "group", "dropgroup", "certify":
 			return platformAction(t, u, r, op)

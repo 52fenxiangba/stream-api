@@ -218,7 +218,7 @@ func adminReturn(op string) string {
 		return "/admin/channels"
 	case "bulk":
 		return "/admin/bulk"
-	case "post":
+	case "post", "drafts":
 		return "/admin/posts"
 	case "seotask":
 		return "/admin/spiders"

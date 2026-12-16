@@ -228,6 +228,7 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /admin/health.json", healthJSON)
 	m.HandleFunc("GET /admin", adminPage)
 	m.HandleFunc("GET /admin/{section}", adminPage)
+	m.Handle("POST /search-hit/miss/{topic}", http.NewCrossOriginProtection().Handler(http.HandlerFunc(searchMiss)))
 	m.Handle("POST /search-hit/{id}", http.NewCrossOriginProtection().Handler(http.HandlerFunc(searchHit)))
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)

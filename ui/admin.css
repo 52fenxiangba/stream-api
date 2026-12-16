@@ -130,3 +130,9 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 .geo-panel progress{width:100%;height:10px;accent-color:var(--accent)}
 .geo-panel strong{font-size:28px;color:var(--accent);font-variant-numeric:tabular-nums}
 .geo-panel p{line-height:1.8}
+
+#draft-list{max-height:320px;overflow:auto;border-block:1px solid var(--border)}
+#draft-list label{padding:8px;min-height:44px}
+#draft-list label[hidden]{display:none}
+#draft-list label:has(:checked){background:var(--soft)}
+.trend-num{display:inline-block;width:14%;text-align:center;background:var(--soft);font-variant-numeric:tabular-nums}

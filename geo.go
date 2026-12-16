@@ -48,6 +48,7 @@ func geoDocs(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			fmt.Fprintf(&out, "# %s\n\n%s\n\n- 分类：%s\n- 访问条件：%s\n- 请求地址：%s/v1/%s\n- 参数 q：%s\n", a.Name, a.Desc, a.Group, a.Access(), base, a.ID, a.Field)
+			fmt.Fprintf(&out, "- 引用来源：[%s · %s](%s/docs/%s)\n- 所属专题：[%s](%s%s)\n", site.Name, a.Name, base, a.ID, a.Group, base, categoryURL(a.Group))
 			if a.Upload {
 				out.WriteString("- 使用 POST multipart/form-data，file 为 JPEG 或 PNG 文件。\n")
 			} else {

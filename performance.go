@@ -28,9 +28,9 @@ type Directory struct {
 	CacheHits, CacheReads         int64
 }
 type directoryRow struct {
-	ID, Name, Group, Alias, Desc string
-	Calls, Seq, Fee              int
-	VIP                          bool
+	ID, Name, Group, Alias, Desc, Tail string
+	Calls, Seq, Fee                    int
+	VIP                                bool
 }
 type catalogSnapshot struct {
 	owner    *bolt.DB
@@ -62,7 +62,7 @@ func pageCatalog(t *bolt.Tx) *catalogSnapshot {
 func (c *catalogSnapshot) prepareRows() {
 	c.once.Do(func() {
 		for _, a := range c.items {
-			c.rows = append(c.rows, directoryRow{a.ID, a.Name, a.Group, a.SearchAliases(), a.Desc, a.Calls, a.Seq, a.Fee, a.VIP})
+			c.rows = append(c.rows, directoryRow{a.ID, a.Name, a.Group, a.SearchAliases(), a.Desc, a.LongTail, a.Calls, a.Seq, a.Fee, a.VIP})
 		}
 	})
 }

@@ -36,21 +36,31 @@ func indexPages(t *bolt.Tx) []IndexPage {
 	add("/guide", releaseVersion)
 	add("/ranking", releaseVersion)
 	add("/status", releaseVersion)
-	groups := map[string]bool{}
+	groups := map[string][]API{}
+	var groupOrder []string
 	for _, a := range definitions(t) {
 		if a.closed() || missing(a) || a.NoIndex {
 			continue
 		}
-		if !groups[a.Group] {
-			groups[a.Group] = true
-			add(categoryURL(a.Group), read[CategoryConfig](t, "group:"+a.Group))
+		if len(groups[a.Group]) == 0 {
+			groupOrder = append(groupOrder, a.Group)
 		}
+		groups[a.Group] = append(groups[a.Group], a)
 		if l := findTutorial(a.ID); l.ID != "" {
 			add("/guide/"+a.ID, l)
 		}
 		add("/docs/"+a.ID, a)
 	}
 	posts := published(t, false)
+	for _, group := range groupOrder {
+		cfg := read[CategoryConfig](t, "group:"+group)
+		related := topicPosts(posts, groups[group])
+		if len(related) == 0 {
+			add(categoryURL(group), cfg)
+		} else {
+			add(categoryURL(group), []any{cfg, related})
+		}
+	}
 	if len(posts) > 0 {
 		add("/posts", posts)
 	}

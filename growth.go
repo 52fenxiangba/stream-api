@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.0.0"
+const releaseVersion = "3.1.0"
 
 type Perks struct {
 	Name                      string
@@ -56,6 +56,8 @@ type RankRow struct {
 	Score    float64
 }
 type Growth struct {
+	Editorial
+	Insights
 	Favorites                 []string
 	Stars, Ratings            []RankRow
 	Warning                   Warning
@@ -104,13 +106,19 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 	case "posts":
 		p.Items = list(t)
 		p.Articles = published(t, true)
+		p.Editing = read[Post](t, "post:"+q.Get("edit"))
+		reviewArticle(p)
+		for _, a := range p.Items {
+			if canDraft(t, a) {
+				p.Draftable = append(p.Draftable, a)
+			}
+		}
 		p.Search = strings.TrimSpace(q.Get("q"))
 		if p.Search != "" {
 			p.Articles = slices.DeleteFunc(p.Articles, func(a Post) bool {
 				return !strings.Contains(strings.ToLower(strings.Join([]string{a.Title, a.Slug, a.Kind, a.APIID, a.State()}, " ")), strings.ToLower(p.Search))
 			})
 		}
-		p.Editing = read[Post](t, "post:"+q.Get("edit"))
 	case "baidu":
 		p.SearchAdmin = searchAdmin(t)
 	case "backup":
@@ -287,6 +295,8 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 			return e
 		}
 		return put(t, "catalog", items)
+	case "drafts":
+		return makeDrafts(t, r)
 	case "post":
 		a := Post{Slug: id, Kind: f("kind"), Title: f("title"), Summary: f("summary"), Body: f("body"), Updated: stamp(), Revision: uuid(), Live: f("live") != "", APIID: f("apiid"), PublishAt: f("publishat")}
 		if a.PublishAt != "" {

@@ -57,6 +57,7 @@ func searchDetails(t *bolt.Tx, p *Page) {
 	case p.Category != "":
 		g := read[CategoryConfig](t, "group:"+p.Category)
 		p.TopicBody = g.Body
+		p.TopicPosts = topicPosts(published(t, false), p.Items)
 		p.Title = cmp.Or(g.SEO, p.Title)
 		p.Desc = cmp.Or(g.SEODesc, p.Desc)
 		p.MetaKeywords = cmp.Or(g.Keywords, p.MetaKeywords)

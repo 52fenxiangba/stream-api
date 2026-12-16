@@ -130,6 +130,9 @@ func searchHit(w http.ResponseWriter, r *http.Request) {
 			day.Counts[id]++
 			if raw := r.Header.Get("X-Term"); raw != "" {
 				terms := append([]string{a.ID, a.Name, a.Group}, strings.Fields(a.SearchAliases())...)
+				if a.LongTail != "" {
+					terms = append(terms, strings.Split(a.LongTail, "\n")...)
+				}
 				if n, e := strconv.Atoi(raw); e == nil && n >= 0 && n < len(terms) {
 					day.Counts["term:"+strings.ToLower(terms[n])]++
 				}

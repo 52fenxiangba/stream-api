@@ -16,11 +16,12 @@ if(search){
  const groups=Object.assign(Object.create(null),loadLocal('groups',{}))
  const saved=new Set(JSON.parse($('directory-stars').textContent)||[])
  const stars=new Set()
- const recorded=new Set()
+ const recorded=new Set(),missed=new Set(),topics=JSON.parse($('search-topics').textContent)
+ let missTimer
  const cached=new Map([...lib.children].map(t=>[t.querySelector('.card').dataset.api,t]))
  const byID=new Map()
  for(const a of items){
-  a.names=[a.ID,a.Name.toLowerCase(),...a.Alias.split(/\s+/).filter(Boolean)]
+  a.names=[a.ID,a.Name.toLowerCase(),...a.Alias.split(/\s+/).filter(Boolean),...a.Tail.toLowerCase().split('\n').filter(Boolean)]
   a.text=(a.Name+' '+a.Group+' '+a.Desc+' /v1/'+a.ID).toLowerCase()
   byID.set(a.ID,a)
   if(modal?saved.has(a.ID):loadLocal('star:'+a.ID,0)===1)stars.add(a.ID)
@@ -158,7 +159,17 @@ if(search){
   historyBox.append(clear)
  }
  search.onfocus=showHistory
- search.oninput=()=>{showHistory();filter()}
+ search.oninput=e=>{
+  clearTimeout(missTimer);showHistory();filter()
+  const q=search.value.trim().toLowerCase()
+  if(e.isComposing||selected!=='全部'||batch.length||q.length<2||q.length>48)return
+  missTimer=setTimeout(()=>{
+   if(selected!=='全部'||batch.length||search.value.trim().toLowerCase()!==q||missed.has(q))return
+   missed.add(q)
+   const n=topics.findIndex((word,i)=>i>0&&q.includes(word.toLowerCase()))
+   fetch('/search-hit/miss/'+Math.max(0,n),{method:'POST',headers:{'X-Search':'miss'},referrerPolicy:'no-referrer',keepalive:true}).catch(()=>{})
+  },900)
+ }
  search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&search.value.trim())suggestions.querySelector('a')?.click()}
  document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.target.matches('input,textarea,select')){e.preventDefault();search.focus()}})
  document.addEventListener('click',event=>{

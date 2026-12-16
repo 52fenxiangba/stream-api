@@ -13,6 +13,15 @@
 <form method="post" action="/action"><input type="hidden" name="id" value="{{$id}}"><label>展示名称<input name="label" value="{{$c.Label}}" maxlength="18" required></label><label>最低金额（元）<input type="number" name="min" min="1" max="10000" value="{{$c.Min}}" required></label><label>最高金额（元）<input type="number" name="max" min="1" max="10000" value="{{$c.Max}}" required></label>
 <label><input type="checkbox" name="off" {{if $c.Off}}checked{{end}}>暂停新订单，保留历史订单回调</label>{{template "captcha" $}}<button name="op" value="channel">保存渠道</button></form></article>{{end}}
 {{else if eq .Tab "posts"}}
+<article><details id="tutorials"><summary>批量生成教程草稿</summary>
+<p>每次选 1 至 20 个接口，按现有参数、示例和常见问题生成。已有同名短址的接口自动排除。草稿须人工核对后发布。</p>
+<form action="/action" method="post"><label class="wide">查找接口<input id="draft-filter" type="search" placeholder="输入名称、分类或接口 ID"></label>
+<div class="wide" id="draft-list">{{range .Draftable}}<label><input type="checkbox" name="draft" value="{{.ID}}">{{.Group}} · {{.Name}} / {{.ID}}</label>{{else}}暂无可生成的接口{{end}}</div>
+<output id="draft-count">已选 0 个</output>{{template "captcha" .}}<button name="op" value="drafts">生成草稿</button></form></details></article>
+{{if .Editing.Slug}}<article><h2>已保存正文检查</h2>
+<h3>候选接口内链</h3>{{range .Suggested}}<a href="{{.URL}}">{{.Text}} ↗</a>　{{else}}<p>暂无匹配。可在接口 SEO 中补充相关长尾词。</p>{{end}}
+<h3>站内相似文章</h3><small>对比连续五个字的重合度，列出达到 30% 的前五篇，含草稿。请人工核对示例和引用。</small>
+{{range .Similar}}<p>{{.Count}}% · <a href="?edit={{.ID}}">{{.Name}}</a></p>{{else}}<p>暂无达到阈值的文章。</p>{{end}}</article>{{end}}
 <article><h2>{{if .Editing.Slug}}编辑文章{{else}}新建文章{{end}}</h2><form enctype="multipart/form-data" method="post" action="/action">
 {{with .Editing}}<input type="hidden" name="revision" value="{{.Revision}}"><label>短址（小写字母、数字和连字符）<input name="id" value="{{.Slug}}" maxlength="60" required {{if .Slug}}readonly{{end}}></label>
 <label>栏目<select name="kind"><option>资讯</option><option {{if eq .Kind "教程"}}selected{{end}}>教程</option></select></label>

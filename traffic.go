@@ -115,6 +115,7 @@ func trafficPanel(t *bolt.Tx, p *Page) {
 	p.Sources = top(sources)
 	p.Landings = top(paths)
 	p.Robots = top(robots)
+	p.Misses = top(searchInsights(t, p))
 }
 
 type SEOJob struct{ ID, Label, URL, State string }
@@ -161,6 +162,9 @@ func saveReport(t *bolt.Tx, s SEOReport) error {
 	v.Problems = len(s.Jobs)
 	if err := put(t, trafficKey(d), v); err != nil {
 		return err
+	}
+	if e := saveHistory(t, s); e != nil {
+		return e
 	}
 	return put(t, "seo-report", s)
 }
