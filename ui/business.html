@@ -38,6 +38,9 @@
 {{with .Report}}{{if .At}}<h3>{{.Score}} / 100 · {{.At}}</h3><p>检查 {{.Pages}} 页 · 发现 {{.Links}} 个链接（含 {{.External}} 个外链{{if not .CheckedExternal}}，未检测外链{{end}}） · 死链 {{.Broken}} · 待复核 {{.Unchecked}}</p><p>标题与描述的完整性和唯一性占 80 分，死链每条扣 5 分，最多扣 20 分。仅供站内排查。</p><details><summary>修复建议（最多 500 条）</summary>{{range .Issues}}<p>{{.}}</p>{{else}}<p>已检查项目未发现异常</p>{{end}}</details>{{end}}{{end}}</article>
 <article><small>近 14 天 · 百度蜘蛛</small><h2>{{.SpiderTotal}} 次页面访问</h2><p>必应 {{.BingTotal}} 次 · 谷歌 {{.GoogleTotal}} 次</p><p>按 User-Agent 中的 Baiduspider、bingbot 和 Googlebot 统计，身份未经验证。访问量不能代表收录量。</p><p>站点地图共 {{.IndexedPaths}} 个地址</p><a href="/admin/baidu">查看推送记录 →</a></article>
 <article><h2>每日明细</h2>{{range .Crawls}}<details><summary>{{.Day}}　百度 {{.Total}} · 必应 {{.Bing}} · 谷歌 {{.Google}}</summary>百度明细 · 首页 {{.Home}} · 接口文档 {{.Docs}} · 其他 {{.Other}}</details>{{end}}</article>
+{{else if eq .Tab "performance"}}
+<article><h2>服务性能</h2><p>自进程启动以来统计。慢请求指处理时间达到 500 毫秒，错误统计 HTTP 5xx。</p><p>目录快照命中 {{.CacheHits}} / {{.CacheReads}} 次</p><a href="/admin/performance">刷新数据</a></article>
+{{range .Performance}}<article><h2>{{.Label}}</h2><p>{{.Requests}} 次请求 · 平均 {{.Average}} ms</p><p>最慢 {{.Max}} μs · 慢请求 {{.Slow}} 次 · 错误 {{.Errors}} 次</p></article>{{end}}
 {{else if eq .Tab "environment"}}
 <article><small>服务自检</small><h2>运行环境</h2>{{range .RuntimeInfo}}<p>{{.}}</p>{{end}}<small>仅检查本机配置，未请求外部服务。</small></article>
 <article><h2>宝塔首次安装</h2><p>解压 Linux amd64 包后，先在服务器终端检查依赖、空间、端口和文件校验值。</p><code>bash install.sh --check</code><p>新装使用向导确认端口和 HTTPS 域名。</p><code>bash install.sh --wizard</code><p>已有实例请先备份，按运行手册升级。</p><a href="/admin/backup">备份与升级 →</a></article>

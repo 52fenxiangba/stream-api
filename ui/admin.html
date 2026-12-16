@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Title}} · {{.Site.Name}} 管理后台</title><meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/ui/admin.css"></head>
+<title>{{.Title}} · {{.Site.Name}} 管理后台</title><meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/ui/admin.css?v={{version}}"></head>
 <body data-palette="{{.Palette}}"><a class="skip" href="#content">跳至主内容</a>
 <button class="backdrop" aria-label="关闭导航" hidden></button>
 <aside id="sidebar"><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#00a294"/><path d="M6 17C18 17 14 7 29 9M6 23C20 24 16 13 30 15M8 28C23 29 19 19 29 21" stroke="white" stroke-width="3" fill="none"/></svg>{{.Site.Name}}<button class="mobile" id="close" aria-label="关闭菜单">×</button></div>
@@ -19,4 +19,4 @@
 <article><div class="head"><h2>热门接口</h2><a href="/admin/apis">全部 →</a></div>{{range .Hot}}<a class="line" href="/docs/{{.ID}}"><strong>{{.Icon}}</strong>{{.Name}}<span>{{.Calls}} 次</span></a>{{else}}<p>接口产生调用后，这里会按累计次数排名。</p>{{end}}</article></div>
 <article class="shortcuts"><h2>常用操作</h2><div><a href="/admin/orders">核对订单 ↗</a><a href="/admin/cards">生成卡密 ↗</a><a href="/admin/settings">发布公告 ↗</a><a href="/admin/backup">导出备份 ↗</a></div></article>
 {{else}}<div class="panel">{{if eq .Tab "staff"}}{{template "staff" .}}{{end}}{{template "loyalty" .}}{{template "business" .}}{{template "centers" .}}{{template "portalAdmin" .}}{{template "auth" .}}{{template "growth" .}}{{template "platform" .}}{{template "commerce" .}}{{template "ops" .}}{{template "operations" .}}</div>{{template "panels" .}}{{end}}</main></div>
-<script src="/ui/admin.js"></script></body></html>
+<script src="/ui/admin.js?v={{version}}"></script></body></html>

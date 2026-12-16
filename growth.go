@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "2.6.0"
+const releaseVersion = "2.7.0"
 
 type Perks struct {
 	Name                      string
@@ -143,6 +143,7 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 			return len(v) != 4 || !strings.HasPrefix(v[0], p.DayFilter) || !strings.Contains(v[1], p.Search) || !strings.HasPrefix(v[2], p.Status)
 		})
 	case "/ranking":
+		p.speedBoard(t)
 		fav := map[string]int{}
 		for _, ids := range scan[[]string](t, "stars:") {
 			for _, id := range ids {

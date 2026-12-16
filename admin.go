@@ -51,6 +51,7 @@ var adminMenu = []menuItem{
 	{"seo", "SEO 管理", "", "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6"},
 	{"adverts", "广告排期", "", "M3 8h6l10-4v16L9 16H3z M9 8v8"},
 	{"spiders", "SEO 数据中心", "", "M3 20h18 M5 17v-5 M12 17V4 M19 17V8"},
+	{"performance", "性能监控", "", "M3 20h18 M5 17v-5 M12 17V4 M19 17V8"},
 	{"environment", "运行环境", "", "M3 4h18v13H3z M12 17v4 M7 21h10"},
 	{"backup", "备份与升级", "", "M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5"},
 }
@@ -103,6 +104,8 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		businessPage(t, r, &p)
 		loyaltyPage(t, &p)
 		switch p.Tab {
+		case "performance":
+			performancePage(&p)
 		case "overview", "apis":
 			p.Items = list(t)
 			for _, a := range p.Items {

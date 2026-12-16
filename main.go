@@ -18,7 +18,7 @@ import (
 
 //go:embed ui/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"version": func() string { return releaseVersion }, "selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Directory
 	ContentStats
 	SearchData
 	Loyalty
@@ -69,7 +70,11 @@ type Page struct {
 func page(w http.ResponseWriter, r *http.Request) {
 	p := Page{Date: updated, Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
 	db.View(func(t *bolt.Tx) error {
-		for _, a := range list(t) {
+		c := pageCatalog(t)
+		if p.Path == "/" {
+			c.prepareRows()
+		}
+		for i, a := range c.items {
 			if a.ID == "title" || a.ID == "favicon" || a.ID == "dns" || a.ID == "ssl" {
 				if !trusted("SITE_DOMAINS", a.Sample) {
 					a.Sample = strings.TrimSpace(strings.Split(env("SITE_DOMAINS"), ",")[0])
@@ -79,6 +84,9 @@ func page(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			p.Items = append(p.Items, a)
+			if p.Path == "/" {
+				p.SearchRows = append(p.SearchRows, c.rows[i])
+			}
 			p.Total += a.Calls
 			if a.ID == r.PathValue("id") {
 				p.Item = a
@@ -100,12 +108,14 @@ func page(w http.ResponseWriter, r *http.Request) {
 				p.Groups = append(p.Groups, a.Group)
 			}
 		}
-		p.Latest = append([]API(nil), p.Items...)
-		sort.SliceStable(p.Latest, func(i, j int) bool { return p.Latest[i].Seq > p.Latest[j].Seq })
-		p.Latest = p.Latest[:min(4, len(p.Latest))]
-		p.Hot = append([]API(nil), p.Items...)
-		sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
-		p.Hot = p.Hot[:min(4, len(p.Hot))]
+		if p.Path == "/" {
+			p.Latest = append([]API(nil), p.Items...)
+			sort.SliceStable(p.Latest, func(i, j int) bool { return p.Latest[i].Seq > p.Latest[j].Seq })
+			p.Latest = p.Latest[:min(4, len(p.Latest))]
+			p.Hot = append([]API(nil), p.Items...)
+			sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
+			p.Hot = p.Hot[:min(4, len(p.Hot))]
+		}
 		populate(t, r, &p)
 		communityPage(t, r, &p)
 		commercePage(t, &p)
@@ -116,11 +126,15 @@ func page(w http.ResponseWriter, r *http.Request) {
 		businessPage(t, r, &p)
 		loyaltyPage(t, &p)
 		searchDetails(t, &p)
+		p.Canonical = p.Path
+		if p.Path == "/" {
+			p.directory(r)
+		}
 		return nil
 	})
 
 	if r.PathValue("slug") != "" && p.Article.Slug == "" {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if p.Path == "/member" && p.Me.Name != "" && memberFile(w, p, r.URL.Query().Get("export")) {
@@ -131,11 +145,11 @@ func page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PathValue("lesson") != "" && p.Lesson.ID == "" {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if p.Category != "" && len(p.Items) == 0 {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if (p.Path == "/member" || p.Path == "/developer") && p.Me.Name == "" {
@@ -143,7 +157,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PathValue("id") != "" && p.Item.ID == "" {
-		http.NotFound(w, r)
+		notFound(w, r)
 		return
 	}
 	if bot := crawler(r.UserAgent()); r.Method == "GET" && bot != "" && (p.Path == "/" || p.Path == "/posts" && len(p.Articles) > 0 || p.Item.ID != "" && !p.Item.NoIndex || p.Article.Slug != "" || p.Category != "" || p.Lesson.ID != "" || p.Path == "/ranking" || p.Path == "/guide" || p.Path == "/status") {
@@ -221,7 +235,7 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })
 	for _, file := range []string{"site.css", "site.js", "river.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js"} {
-		m.Handle("GET /ui/"+file, http.FileServerFS(files))
+		m.HandleFunc("GET /ui/"+file, staticAsset(file))
 	}
 	m.HandleFunc("GET /llms.txt", geoDocs)
 	m.HandleFunc("GET /reference/{id}", geoDocs)
@@ -229,6 +243,8 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /robots.txt", robots)
 	m.HandleFunc("GET /sitemap.xml", sitemap)
 	m.HandleFunc("GET /{$}", page)
+	m.HandleFunc("GET /directory", directoryCards)
+
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /category/{group}", page)
 	m.HandleFunc("GET /status", page)
@@ -242,6 +258,9 @@ func siteMux() *http.ServeMux {
 }
 func protected(m *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cw := &countedResponse{ResponseWriter: w, status: 200}
+		w = cw
+		defer measure(r, cw, time.Now())
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -257,6 +276,12 @@ func protected(m *http.ServeMux) http.Handler {
 		if !allowed(r) {
 			http.Error(w, "请求过于频繁，请稍后重试", 429)
 			return
+		}
+		if r.Method == "GET" || r.Method == "HEAD" {
+			if _, pattern := m.Handler(r); pattern == "" {
+				notFound(w, r)
+				return
+			}
 		}
 		m.ServeHTTP(w, r)
 	})
