@@ -295,6 +295,7 @@ func replaceKey(t *bolt.Tx, old, newKey string) error {
 type Appearance struct{ Font, Radius string }
 
 func platformPage(t *bolt.Tx, p *Page) {
+	p.Shortcut = read[string](t, "shortcut")
 	p.Appearance = read[Appearance](t, "appearance")
 	p.Accent = read[string](t, "accent")
 	if p.Tab == "groups" || p.Tab == "apis" || p.Tab == "new" {
@@ -304,7 +305,14 @@ func platformPage(t *bolt.Tx, p *Page) {
 		p.Icons = map[string]string{}
 		var groups []string
 		for _, g := range categories(t, p.Items) {
-			p.Icons[g.Name] = g.Icon
+			icon := g.Icon
+			if icon == "" {
+				icon = map[string]string{"开发工具": "⌘", "编码转换": "⇄", "生活数据": "☀", "图片处理": "▧", "站长工具": "◎", "数学计算": "∑", "时间日期": "◷", "文本处理": "¶", "数据内容": "▤", "开源软件": "◇", "数据序列": "≋", "单位换算": "⇌"}[g.Name]
+			}
+			if icon == "" {
+				icon = "◈"
+			}
+			p.Icons[g.Name] = icon
 			if slices.Contains(p.Groups, g.Name) {
 				groups = append(groups, g.Name)
 			}

@@ -13,10 +13,10 @@
 {{range .Promo.Options}}<p>充 ¥{{.Yuan}}　赠 ¥{{.Gift}}</p>{{end}}
 <p>首充按首次成功入账计算，叠加档位赠金。赠金仅限购买会员，退款前需足额收回。</p><p>套餐减价按北京时间含首尾两天，优惠后可用优惠码。比例设为 0 即关闭。</p></article>
 {{else if eq .Tab "adverts"}}
-{{range .Slots}}<article><small>{{.State}}</small><h2>{{if eq .Slot "home"}}首页推荐{{else}}接口文档推荐{{end}}</h2>
+{{range .Slots}}<article><small>{{.State}}</small><h2>{{if eq .Slot "home"}}首页推荐{{else if eq .Slot "directory"}}首页目录推广{{else if eq .Slot "bulletin"}}首页定时公告{{else}}接口文档推荐{{end}}</h2>
 <form action="/action" method="post"><input type="hidden" name="slot" value="{{.Slot}}">
-<label class="wide">广告文案<input name="title" maxlength="60" value="{{.Title}}"></label>
-<label class="wide">投放链接<input type="url" name="link" placeholder="https://" value="{{.Link}}"></label>
+<label class="wide">展示文案<input name="title" maxlength="60" value="{{.Title}}"></label>
+<label class="wide">投放链接（定时公告可留空）<input type="url" name="link" placeholder="https://" value="{{.Link}}"></label>
 <label>上线日期<input type="date" name="start" value="{{.Start}}"></label>
 <label>最后展示日<input type="date" name="end" value="{{.End}}"></label>
 <label><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> 启用排期</label>

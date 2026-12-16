@@ -106,12 +106,12 @@ func businessAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 	}
 	if op == "adverts" {
 		a := Advert{f("slot"), strings.TrimSpace(f("title")), strings.TrimSpace(f("link")), f("start"), f("end"), f("enabled") != ""}
-		if a.Slot != "home" && a.Slot != "docs" {
+		if a.Slot != "home" && a.Slot != "docs" && a.Slot != "bulletin" && a.Slot != "directory" {
 			return bad
 		}
 		if a.Enabled || a.Title != "" || a.Link != "" {
 			link, e := url.Parse(a.Link)
-			if e != nil || link.Scheme != "https" || link.Hostname() == "" || link.User != nil || len(a.Link) > 1024 || a.Title == "" || len([]rune(a.Title)) > 60 || !validPeriod(a.Start, a.End) {
+			if (a.Slot != "bulletin" || a.Link != "") && (e != nil || link.Scheme != "https" || link.Hostname() == "" || link.User != nil || len(a.Link) > 1024) || a.Title == "" || len([]rune(a.Title)) > 60 || !validPeriod(a.Start, a.End) {
 				return fmt.Errorf("请填写标题、HTTPS 链接和有效日期范围")
 			}
 		}
@@ -185,7 +185,7 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 	case "campaigns":
 		p.Promo = read[Campaign](t, "campaign")
 	case "adverts":
-		for _, slot := range []string{"home", "docs"} {
+		for _, slot := range []string{"home", "docs", "bulletin", "directory"} {
 			a := read[Advert](t, "advert:"+slot)
 			a.Slot = slot
 			p.Slots = append(p.Slots, a)

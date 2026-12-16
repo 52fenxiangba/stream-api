@@ -19,6 +19,8 @@ func (a API) Success() string {
 }
 
 type Metrics struct {
+	SampleDay, Baseline string
+	DayOK, PriorOK      int
 	SuccessCalls        int
 	SuccessMicros       int64
 	Calls, Errors, Last int
@@ -50,6 +52,10 @@ func list(t *bolt.Tx) []API {
 		a := &items[i]
 		a.Seq = i
 		m := read[Metrics](t, "metrics:"+a.ID)
+		if m.Baseline != "" {
+			a.trendDay = m.SampleDay
+			a.growth = m.DayOK - m.PriorOK
+		}
 		a.Calls += m.Calls
 		a.Errors += m.Errors
 		a.Last = m.Last
@@ -264,6 +270,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, key := range []string{"metrics:" + id, "daily:" + today()} {
 			m := read[Metrics](t, key)
+			if key == "metrics:"+id {
+				m.trackDay(today(), dateAgo(1), status == 200)
+			}
 			if m.SuccessCalls == 0 && m.Errors == 0 {
 				m.SuccessCalls = m.Calls
 				m.SuccessMicros = m.Micros

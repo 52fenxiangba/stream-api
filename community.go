@@ -234,9 +234,19 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		return put(t, "response:"+id, v)
 	case "theme":
 		switch f("theme") {
-		case "stream", "signal", "journal", "forest", "sunset", "paper", "orbit", "azure":
+		case "stream", "signal", "journal", "forest", "sunset", "paper", "orbit", "azure", "linen", "aurora":
 		default:
 			return invalid
+		}
+		if r.PostForm.Has("shortcut") {
+			switch f("shortcut") {
+			case "ranking", "posts", "developer", "plans":
+			default:
+				return invalid
+			}
+			if e := put(t, "shortcut", f("shortcut")); e != nil {
+				return e
+			}
 		}
 		if r.PostForm.Has("module") {
 			if e := saveModules(t, r); e != nil {
@@ -368,11 +378,7 @@ func communityPage(t *bolt.Tx, r *http.Request, p *Page) {
 		if len(p.Responses) > 0 {
 			p.Rating = fmt.Sprintf("%.1f / 5", float64(sum)/float64(len(p.Responses)))
 		}
-		for _, a := range p.Items {
-			if a.ID != id && !a.NoIndex && a.Group == p.Item.Group && len(p.Related) < 5 {
-				p.Related = append(p.Related, a)
-			}
-		}
+		p.Related = relatedAPIs(p.Items, p.Item)
 		if p.Me.Name != "" {
 			challenge(p)
 		}

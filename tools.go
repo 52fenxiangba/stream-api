@@ -26,6 +26,8 @@ import (
 )
 
 type Options struct {
+	trendDay                                  string
+	growth                                    int
 	CacheRevision                             string `json:",omitempty"`
 	LongTail                                  string `json:",omitempty"`
 	FAQ                                       string `json:",omitempty"`

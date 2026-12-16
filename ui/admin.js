@@ -113,7 +113,9 @@ if(frame){
   if(!body?.querySelector('.hero'))return
   const theme=fields.theme.value
   body.dataset.theme=theme
-  body.dataset.tone=theme==='orbit'?'dark':'auto'
+  const choice=body.querySelector('#dock-choice')
+  if(choice){choice.href='/'+fields.shortcut.value;choice.querySelector('span').textContent=fields.shortcut.selectedOptions[0].textContent}
+  body.dataset.tone=theme==='aurora'||theme==='orbit'?'dark':'auto'
   body.className=theme
   body.dataset.font=fields.font.value
   body.dataset.radius=fields.radius.value

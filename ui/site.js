@@ -34,6 +34,18 @@ if(search){
   el.textContent=a.Name
   return el
  }
+ const used=loadLocal('tested',[])
+ if(Array.isArray(used)){
+  const known=used.map(id=>byID.get(id)).filter(Boolean).slice(0,5)
+  if(known.length){
+   const panel=document.createElement('div'),clear=document.createElement('button')
+   panel.className='quick tested'
+   clear.textContent='清除'
+   clear.onclick=()=>{saveLocal('tested',[]);panel.remove()}
+   panel.append('最近调试成功',...known.map(link),clear)
+   $('pulse').after(panel)
+  }
+ }
  const picks=items.filter(a=>interests.has(a.Group)&&!recent.includes(a.ID)).sort((a,b)=>b.Calls-a.Calls).slice(0,4)
  if(picks.length){
   const panel=document.createElement('div')
@@ -199,6 +211,18 @@ if(search){
  }
  rebuild()
  folder.onchange=ordering.onchange=()=>filter()
+ function changeFolder(remove){
+  const old=folder.value
+  if(!old||old==='默认收藏'){alert('请先选择一个自定义收藏夹');return}
+  if(remove&&!confirm('解散“'+old+'”并保留全部收藏？'))return
+  const next=remove?'默认收藏':prompt('新的收藏夹名称',old)?.trim().slice(0,20)
+  if(!next||next===old)return
+  if(!remove&&[...folder.options].some(o=>o.value===next)){alert('该名称已存在');return}
+  for(const id of Object.keys(groups))if(groups[id]===old)groups[id]=next
+  saveLocal('groups',groups);rebuild();folder.value=next;filter()
+ }
+ $('rename-folder').onclick=()=>changeFolder(false)
+ $('delete-folder').onclick=()=>changeFolder(true)
  $('assign').onclick=()=>{
   if(!batch.length)return
   const label=prompt('将当前筛选的 '+batch.length+' 项移入哪个收藏夹？')?.trim().slice(0,20)
@@ -301,7 +325,7 @@ if(mailForm){
 const tone=document.querySelector('#tone')
 function setTone(mode){
  document.body.dataset.preference=mode
- document.body.dataset.tone=mode==='auto'&&document.body.dataset.theme==='orbit'?'dark':mode
+ document.body.dataset.tone=mode==='auto'&&['orbit','aurora'].includes(document.body.dataset.theme)?'dark':mode
  document.documentElement.style.colorScheme=mode==='auto'?'light dark':mode
  if(tone)tone.textContent=mode==='dark'?'深色':mode==='light'?'浅色':'自动'
 }
@@ -311,6 +335,10 @@ if(tone)tone.onclick=()=>{const next={auto:'light',light:'dark',dark:'auto'}[doc
 let traceEpoch=0
 const traceBox=document.querySelector('#traces')
 function addTrace(method,status,elapsed,q){
+ if(status==='200'&&docID){
+  const used=loadLocal('tested',[])
+  saveLocal('tested',[docID,...(Array.isArray(used)?used:[]).filter(id=>id!==docID)].slice(0,5))
+ }
  const list=traceBox.querySelector('ol'),line=document.createElement('li')
  const summary=document.createElement('span')
  summary.textContent=new Date().toLocaleTimeString('zh-CN')+' · '+method+' · '+status+' · '+elapsed+' ms'
@@ -402,4 +430,22 @@ if(serviceFilter){
   document.querySelector('#service-count').textContent='共 '+total+' 个接口'
  }
  serviceFilter.oninput()
+}
+
+const pulsePanel=document.querySelector('#pulse')
+if(pulsePanel){
+ let loading=false
+ async function refreshPulse(){
+  if(document.hidden||loading)return
+  loading=true
+  try{
+   const res=await fetch('/pulse.json',{credentials:'omit',signal:AbortSignal.timeout(10000)})
+   if(!res.ok)return
+   const {data}=await res.json()
+   pulsePanel.querySelectorAll('b').forEach((el,i)=>el.textContent=[data.Today,data.Success,data.Quarter][i])
+   pulsePanel.querySelector('small').textContent='更新于 '+data.At
+  }catch{}finally{loading=false}
+ }
+ setInterval(refreshPulse,30000)
+ document.addEventListener('visibilitychange',refreshPulse)
 }

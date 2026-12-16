@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	Homepage
 	AIPage
 	Directory
 	ContentStats
@@ -100,6 +101,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Site = settings(t)
 		if p.Path == "/" {
+			homepage(t, &p)
 			p.Popular, _ = popularSearches(t, p.Items)
 			p.Title = p.Site.Title
 			p.Desc = p.Site.Desc
@@ -110,10 +112,15 @@ func page(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if p.Path == "/" {
-			p.Latest = append([]API(nil), p.Items...)
+			for _, a := range p.Items {
+				if !a.NoIndex {
+					p.Latest = append(p.Latest, a)
+					p.Hot = append(p.Hot, a)
+				}
+			}
 			sort.SliceStable(p.Latest, func(i, j int) bool { return p.Latest[i].Seq > p.Latest[j].Seq })
 			p.Latest = p.Latest[:min(4, len(p.Latest))]
-			p.Hot = append([]API(nil), p.Items...)
+
 			sort.SliceStable(p.Hot, func(i, j int) bool { return p.Hot[i].Calls > p.Hot[j].Calls })
 			p.Hot = p.Hot[:min(4, len(p.Hot))]
 		}
@@ -256,6 +263,7 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /category/{group}", page)
 	m.HandleFunc("GET /status", page)
 	m.HandleFunc("GET /status.json", statusFeed)
+	m.HandleFunc("GET /pulse.json", homeJSON)
 	m.HandleFunc("GET /sdk/{file}", downloadSDK)
 	m.HandleFunc("GET /posts", page)
 	m.HandleFunc("GET /posts/{slug}", page)
