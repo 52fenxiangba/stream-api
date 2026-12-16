@@ -254,3 +254,21 @@ for(const a of document.querySelectorAll('.dock a')){
  const path=location.pathname
  if(path===a.pathname||a.pathname==='/'&&/^\/(docs|category)\//.test(path)||a.pathname==='/member'&&['/login','/register','/developer'].includes(path))a.setAttribute('aria-current','page')
 }
+
+const postQuery=document.querySelector('#post-query')
+if(postQuery){
+ postQuery.closest(".post-tools").hidden=false
+ const kind=document.querySelector('#post-kind')
+ const posts=[...document.querySelectorAll('.newsfeed article')].map(el=>({el,text:(el.dataset.api+' '+el.textContent).toLowerCase()}))
+ function filterPosts(){
+  const q=postQuery.value.trim().toLowerCase()
+  let count=0
+  for(const {el,text} of posts){
+   el.hidden=!!(kind.value&&kind.value!==el.dataset.kind)||!text.includes(q)
+   if(!el.hidden)count++
+  }
+  document.querySelector('#post-count').textContent=count?'共 '+count+' 篇':'没有匹配文章，请更换关键词或栏目'
+ }
+ postQuery.oninput=kind.onchange=filterPosts
+ filterPosts()
+}

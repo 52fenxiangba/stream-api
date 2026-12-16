@@ -12,16 +12,24 @@ func geoDocs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex")
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	id := r.PathValue("id")
-	if id == "" {
+	slug := r.PathValue("slug")
+	if id == "" && slug == "" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
 	var out strings.Builder
 	err := db.View(func(t *bolt.Tx) error {
+		if slug != "" {
+			a := read[Post](t, "post:"+slug)
+			if a.Visible() && postSlug.MatchString(slug) {
+				fmt.Fprintf(&out, "# %s\n\n%s · %s\n\n%s\n\n%s\n\n[原文](%s/posts/%s)\n", a.Title, a.Kind, a.DisplayDate(), a.Summary, a.Body, base, a.Slug)
+			}
+			return nil
+		}
 		site := settings(t)
 		if id == "" {
 			fmt.Fprintf(&out, "# %s\n\n> %s\n\n## 开发资料\n\n- [鉴权、请求格式和错误处理](%s/guide)\n- [OpenAPI](%s/openapi.json)\n- [接口参数与示例](%s/apis.md)\n", site.Name, site.Desc, base, base, base)
 			for _, v := range published(t, false) {
-				fmt.Fprintf(&out, "- [%s](%s/posts/%s) · %s\n", v.Title, base, v.Slug, v.Summary)
+				fmt.Fprintf(&out, "- [%s](%s/posts/%s) · [Markdown](%s/read/%s) · %s\n", v.Title, base, v.Slug, base, v.Slug, v.Summary)
 			}
 			out.WriteString("\n## 接口文档\n\n")
 		}

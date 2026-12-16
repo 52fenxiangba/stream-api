@@ -38,7 +38,7 @@ func TestSEOContent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if get("/posts/first", "").Code != 404 || strings.Contains(get("/sitemap.xml", "").Body.String(), "/posts/first") {
+	if get("/read/first", "").Code != 404 || strings.Contains(get("/llms.txt", "").Body.String(), "/read/first") || get("/posts/first", "").Code != 404 || strings.Contains(get("/sitemap.xml", "").Body.String(), "/posts/first") {
 		t.Fatal("future leak")
 	}
 	if err := db.Update(func(tx *bolt.Tx) error {
@@ -48,7 +48,7 @@ func TestSEOContent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for path, markers := range map[string][]string{"/docs/rms": {"测试标题", "独立描述", "关键词", "BreadcrumbList", "定时教程"}, categoryURL(group): {"专题标题", "专题详情", "专题关键词"}, "/posts/first": {"TechArticle", "/docs/rms"}, "/guide": {"定时教程"}, "/sitemap.xml": {"/posts/first"}} {
+	for path, markers := range map[string][]string{"/docs/rms": {"测试标题", "独立描述", "关键词", "BreadcrumbList", "定时教程"}, categoryURL(group): {"专题标题", "专题详情", "专题关键词"}, "/read/first": {"步骤", "/posts/first"}, "/llms.txt": {"/read/first"}, "/posts/first": {"TechArticle", "/docs/rms", "dateModified", "/read/first"}, "/guide": {"定时教程"}, "/sitemap.xml": {"/posts/first"}} {
 		w := get(path, "")
 		for _, v := range markers {
 			if w.Code != 200 || !strings.Contains(w.Body.String(), v) {
@@ -118,4 +118,38 @@ func TestSEOAdmin(t *testing.T) {
 			t.Errorf("%s %d", path, w.Code)
 		}
 	}
+}
+
+func TestSEOPaging(t *testing.T) {
+	setup(t)
+	db.View(func(tx *bolt.Tx) error {
+		page := func(q string) Page {
+			p := Page{}
+			p.Tab = "seo"
+			values, e := url.ParseQuery(q)
+			if e != nil {
+				t.Fatal(e)
+			}
+			opsPage(tx, &p, values)
+			return p
+		}
+		first, last := page("page=-1"), page("page=999999999")
+		if len(first.Items) != 25 || first.Next != 2 || first.Prev != 0 || last.SEOPage != first.SEOPages || last.Next != 0 || len(last.Items) == 0 {
+			t.Error("page limits")
+		}
+		if p := page("filter=custom&q=LeNgTh"); len(p.Items) != 1 || p.Items[0].ID != "length" {
+			t.Error("custom search", len(p.Items))
+		}
+		if p := page("filter=answer&q=length"); len(p.Items) != 0 {
+			for _, a := range p.Items {
+				if a.Answer != "" || a.NoIndex {
+					t.Error(a.ID)
+				}
+			}
+		}
+		if p := page("q=unknown-xxx-xxx"); len(p.Items) > 0 || p.SEOPage != 1 || p.Next != 0 {
+			t.Error("empty")
+		}
+		return nil
+	})
 }

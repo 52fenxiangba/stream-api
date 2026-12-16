@@ -147,3 +147,16 @@ func TestNewTools17(t *testing.T) {
 		}
 	}
 }
+
+func TestArticleSections(t *testing.T) {
+	f := strings.Repeat("`", 3)
+	s := string(richText("## 输入\n" + f + "html\n<script>**test**</script>\n## code\n" + f + "\n## 输出\n" + f + "\n  line 2\n" + f))
+	for _, want := range []string{"本文目录", "href=\"#part-2\"", "id=\"part-2\"", "data-copy=\"snippet-2\"", "&lt;script&gt;**test**&lt;/script&gt;", "  line 2"} {
+		if !strings.Contains(s, want) {
+			t.Error(want, s)
+		}
+	}
+	if strings.Contains(s, "<script>") || strings.Contains(s, "part-3") {
+		t.Error(s)
+	}
+}

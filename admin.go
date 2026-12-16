@@ -92,7 +92,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Site = settings(t)
 		adminCommunity(t, &p)
-		opsPage(t, &p)
+		opsPage(t, &p, r.URL.Query())
 		commercePage(t, &p)
 		platformPage(t, &p)
 		growthPage(t, r, &p)

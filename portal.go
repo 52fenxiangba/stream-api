@@ -386,8 +386,25 @@ func sendNotices() {
 	}
 }
 func richText(s string) template.HTML {
-	var b strings.Builder
-	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+	var b, toc strings.Builder
+	sections, blocks := 0, 0
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if strings.HasPrefix(line, "```") {
+			end := i + 1
+			for end < len(lines) && strings.TrimSpace(lines[end]) != "```" {
+				end++
+			}
+			if end < len(lines) {
+				blocks++
+				code := template.HTMLEscapeString(strings.Join(lines[i+1:end], "\n"))
+				lang := template.HTMLEscapeString(strings.TrimSpace(line[3:]))
+				fmt.Fprintf(&b, "<section class=\"snippet\"><header><span>%s</span><button type=\"button\" data-copy=\"snippet-%d\">复制代码</button></header><pre><code id=\"snippet-%d\">%s</code></pre></section>", lang, blocks, blocks, code)
+				i = end
+				continue
+			}
+		}
 		tag := "p"
 		for prefix, name := range map[string]string{"## ": "h2", "> ": "blockquote", "- ": "li"} {
 			if strings.HasPrefix(line, prefix) {
@@ -399,7 +416,13 @@ func richText(s string) template.HTML {
 		if tag == "li" {
 			b.WriteString("<ul>")
 		}
-		fmt.Fprintf(&b, "<%s>", tag)
+		if tag == "h2" {
+			sections++
+			fmt.Fprintf(&b, "<h2 id=\"part-%d\">", sections)
+			fmt.Fprintf(&toc, "<li><a href=\"#part-%d\">%s</a></li>", sections, template.HTMLEscapeString(strings.ReplaceAll(line, "**", "")))
+		} else {
+			fmt.Fprintf(&b, "<%s>", tag)
+		}
 		parts := strings.Split(template.HTMLEscapeString(line), "**")
 		for i, part := range parts {
 			if i%2 == 1 && i < len(parts)-1 {
@@ -415,6 +438,9 @@ func richText(s string) template.HTML {
 		if tag == "li" {
 			b.WriteString("</ul>")
 		}
+	}
+	if sections >= 2 {
+		return template.HTML("<details class=\"contents\" open><summary>本文目录</summary><ol>" + toc.String() + "</ol></details>" + b.String())
 	}
 	// Only literal formatting tags and escaped text are emitted.
 	return template.HTML(b.String())

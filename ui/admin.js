@@ -122,6 +122,14 @@ for(const btn of document.querySelectorAll('[data-mark]')){
  btn.onclick=()=>{
  const text=select('#writer'),m=btn.dataset.mark
  let start=text.selectionStart,end=text.selectionEnd
+ if(m==='code'){
+ const prefix=start&&text.value[start-1]!=='\n'?'\n':''
+ const block=prefix+'```\n'+(text.value.slice(start,end)||'在这里粘贴代码')+'\n```\n'
+ text.setRangeText(block,start,end,'start')
+ text.setSelectionRange(start+prefix.length+4,start+block.length-5)
+ text.focus()
+ return
+ }
  const bold=m==='**'
  if(!bold)start=text.value.slice(0,start).lastIndexOf('\n')+1
  const value=text.value.slice(start,end)||btn.textContent

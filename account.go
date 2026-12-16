@@ -561,6 +561,11 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if u.Staff() {
+		if op == "seo" {
+			q := url.Values{"q": {f("q")}, "filter": {f("filter")}, "page": {f("page")}}
+			goTo("/admin/seo?" + q.Encode() + "#edit-" + url.PathEscape(f("id")))
+			return
+		}
 		goTo(adminReturn(op))
 	} else {
 		goTo("/member")

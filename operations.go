@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,8 @@ type CheckDay struct {
 	OK, Total, Percent int
 }
 type Ops struct {
+	SEOMatches, SEOPage, SEOPages   int
+	SEOFilter                       string
 	Probes                          []string
 	Checks                          []CheckDay
 	Indexed, Excluded, NoKeywords   int
@@ -31,7 +34,7 @@ type Ops struct {
 	Automatic, CanUpdate, CanRevert bool
 }
 
-func opsPage(t *bolt.Tx, p *Page) {
+func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 	switch p.Tab {
 	case "health":
 		p.AutoPause = read[bool](t, "autoPause")
@@ -51,11 +54,13 @@ func opsPage(t *bolt.Tx, p *Page) {
 			p.Checks = append(p.Checks, d)
 		}
 	case "seo":
+		p.Search = strings.TrimSpace(q.Get("q"))
+		p.SEOFilter = q.Get("filter")
+		needle := strings.ToLower(p.Search)
 		for _, a := range list(t) {
 			if a.closed() || a.Missing {
 				continue
 			}
-			p.Items = append(p.Items, a)
 			if a.NoIndex {
 				p.Excluded++
 			} else {
@@ -64,7 +69,43 @@ func opsPage(t *bolt.Tx, p *Page) {
 					p.NoKeywords++
 				}
 			}
+			if needle != "" && !strings.Contains(strings.ToLower(strings.Join([]string{a.Name, a.ID, a.Group, a.SEO, a.Keywords}, " ")), needle) {
+				continue
+			}
+			switch p.SEOFilter {
+			case "excluded":
+				if !a.NoIndex {
+					continue
+				}
+			case "answer":
+				if a.NoIndex || a.Answer != "" {
+					continue
+				}
+			case "desc":
+				if a.NoIndex || a.SEODesc != "" {
+					continue
+				}
+			case "keywords":
+				if a.NoIndex || a.Keywords != "" {
+					continue
+				}
+			case "custom":
+				if a.NoIndex || a.Answer == "" {
+					continue
+				}
+			}
+			p.Items = append(p.Items, a)
 		}
+		const size = 25
+		p.SEOMatches = len(p.Items)
+		p.SEOPages = max(1, (len(p.Items)+size-1)/size)
+		n, _ := strconv.Atoi(q.Get("page"))
+		p.SEOPage = max(1, min(n, p.SEOPages))
+		p.Prev = p.SEOPage - 1
+		if p.SEOPage < p.SEOPages {
+			p.Next = p.SEOPage + 1
+		}
+		p.Items = p.Items[p.Prev*size : min(p.SEOPage*size, len(p.Items))]
 	case "backup":
 		p.Automatic = env("AUTO_BACKUP") == "1"
 		p.BackupAt = read[string](t, "backupAt")

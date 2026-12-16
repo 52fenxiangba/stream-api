@@ -222,6 +222,7 @@ func siteMux() *http.ServeMux {
 	}
 	m.HandleFunc("GET /llms.txt", geoDocs)
 	m.HandleFunc("GET /reference/{id}", geoDocs)
+	m.HandleFunc("GET /read/{slug}", geoDocs)
 	m.HandleFunc("GET /robots.txt", robots)
 	m.HandleFunc("GET /sitemap.xml", sitemap)
 	m.HandleFunc("GET /{$}", page)
