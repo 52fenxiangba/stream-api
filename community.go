@@ -233,7 +233,7 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		return put(t, "response:"+id, v)
 	case "theme":
-		if f("theme") != "forest" && f("theme") != "sunset" && f("theme") != "stream" && f("theme") != "journal" {
+		if f("theme") != "signal" && f("theme") != "forest" && f("theme") != "sunset" && f("theme") != "stream" && f("theme") != "journal" {
 			return invalid
 		}
 		if r.PostForm.Has("accent") {

@@ -27,6 +27,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	ContentStats
 	SearchData
 	Loyalty
 	Business
@@ -90,6 +91,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Site = settings(t)
 		if p.Path == "/" {
+			p.Popular, _ = popularSearches(t, p.Items)
 			p.Title = p.Site.Title
 			p.Desc = p.Site.Desc
 		}
@@ -214,6 +216,7 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /admin/health.json", healthJSON)
 	m.HandleFunc("GET /admin", adminPage)
 	m.HandleFunc("GET /admin/{section}", adminPage)
+	m.Handle("POST /search-hit/{id}", http.NewCrossOriginProtection().Handler(http.HandlerFunc(searchHit)))
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })

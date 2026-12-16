@@ -6,6 +6,7 @@ import (
 	"html"
 	"net"
 	"net/http"
+	"strings"
 
 	"sync"
 	"time"
@@ -43,10 +44,14 @@ func remoteIP(r *http.Request) string {
 	return ip
 }
 func allowed(r *http.Request) bool {
-	if r.URL.Path != "/action" {
+	search := strings.HasPrefix(r.URL.Path, "/search-hit/")
+	if !search && r.URL.Path != "/action" {
 		return true
 	}
 	ip := remoteIP(r)
+	if search {
+		ip = "search:" + ip
+	}
 	limit := 20
 	mu.Lock()
 	defer mu.Unlock()

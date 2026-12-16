@@ -43,7 +43,26 @@ if(search){
  link.textContent=t.querySelector('h2').firstChild.textContent.trim()
  suggestions.append(link)
  }
- if(!batch.length)suggestions.textContent='没有匹配结果，试试缩短关键词或切换分类'
+ if(!batch.length){
+ const letters=new Set(query.slice(0,64))
+ const ranked=cards.map(card=>{
+ let rank=matchesCard(card,query)?3:0
+ for(const name of index.get(card).names){
+ if(name.length<2)continue
+ const shared=[...letters].filter(x=>name.includes(x)).length
+ rank=Math.max(rank,2*shared/(letters.size+new Set(name).size))
+ }
+ return {card,rank,calls:Number(card.closest('.tile').dataset.calls)}
+ }).sort((a,b)=>b.rank-a.rank||b.calls-a.calls)
+ const related=ranked.filter(x=>x.rank>=.45)
+ suggestions.textContent=related.length?'试试这些相关接口':'试试站内热门接口'
+ for(const {card} of (related.length?related:ranked.sort((a,b)=>b.calls-a.calls)).slice(0,4)){
+ const link=document.createElement('a')
+ link.href=card.href
+ link.textContent=card.querySelector('h2').firstChild.textContent.trim()
+ suggestions.append(link)
+ }
+ }
  }
  lib.replaceChildren()
 
@@ -81,6 +100,18 @@ if(search){
  }
  filters.forEach(button=>button.onclick=()=>{selected=button.textContent;filters.forEach(b=>b.setAttribute('aria-pressed',b===button));filter()})
  search.oninput=filter
+ const recorded=new Set()
+ document.addEventListener('click',event=>{
+ const link=event.target.closest('#suggestions a, #library .card')
+ if(!link||!search.value.trim())return
+ const id=link.pathname.split('/').pop()
+ if(!id||recorded.has(id))return
+ recorded.add(id)
+ const card=cards.find(c=>c.dataset.api===id)
+ if(!card)return
+ const term=[card.dataset.api,card.querySelector('h2').firstChild.textContent.trim(),card.dataset.group,...card.dataset.alias.split(/\s+/).filter(Boolean)].findIndex(s=>s.toLowerCase()===search.value.trim().toLowerCase())
+ fetch('/search-hit/'+id,{method:'POST',headers:{'X-Search':'result','X-Term':String(term)},keepalive:true,referrerPolicy:'no-referrer'}).catch(()=>{})
+ })
  search.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.isComposing&&search.value.trim())document.querySelector('#suggestions a')?.click()
  })
@@ -155,11 +186,18 @@ for(const btn of document.querySelectorAll('[data-copy]'))btn.onclick=async()=>{
  try{await navigator.clipboard.writeText(el.copyText??el.textContent);btn.textContent='已复制'}catch{const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);btn.textContent='已选中，请手动复制'}
  setTimeout(()=>btn.textContent=initial,1600)
 }
+document.querySelector('#debug')?.addEventListener('reset',()=>{
+ const out=document.querySelector('#result')
+ out.textContent=''
+ delete out.copyText
+ document.querySelector('#preview').hidden=true
+ document.querySelector('[data-copy="result"]').hidden=true
+ })
 document.querySelector('#debug')?.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,out=document.querySelector('pre[aria-live]'),img=document.querySelector('#preview'),button=form.querySelector('button')
  const paid=Number(form.dataset.fee)>0;if(paid&&!confirm('成功后将扣除 1 次已购额度，继续吗？'))return;const headers=paid?{'X-Use-Pack':'1'}:{}
- const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;img.hidden=true;out.textContent='请求中…'
+ const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;form.querySelector('button[type=reset]').disabled=true;img.hidden=true;out.textContent='请求中…'
  const start=performance.now(),fd=new FormData(form)
  const remember=document.querySelector('#keep-q').checked,epoch=traceEpoch
  const method=document.querySelector('#method')?.selectedIndex===1?'POST JSON':fd.has('file')?'POST 文件':'GET'
@@ -171,7 +209,7 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
  if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}
  out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
- }catch{out.textContent='请求失败，请稍后重试'}finally{button.disabled=false
+ }catch{out.textContent='请求失败，请稍后重试'}finally{button.disabled=false;form.querySelector('button[type=reset]').disabled=false
  if(epoch===traceEpoch)addTrace(method,status,Math.round(performance.now()-start),remember&&document.querySelector('#keep-q').checked?fd.get('q'):null)
  }
 })
@@ -250,7 +288,7 @@ if(traceBox){
  const openHistory=()=>{if(location.hash==='#traces')traceBox.open=true}
  window.addEventListener('hashchange',openHistory);openHistory()
 }
-for(const a of document.querySelectorAll('.dock a')){
+for(const a of document.querySelectorAll('.dock a:not([href^="#"])')){
  const path=location.pathname
  if(path===a.pathname||a.pathname==='/'&&/^\/(docs|category)\//.test(path)||a.pathname==='/member'&&['/login','/register','/developer'].includes(path))a.setAttribute('aria-current','page')
 }
@@ -271,4 +309,18 @@ if(postQuery){
  }
  postQuery.oninput=kind.onchange=filterPosts
  filterPosts()
+}
+
+const topicQuery=document.querySelector('#topic-query')
+if(topicQuery){
+ const rows=[...document.querySelectorAll('.topic-grid a')]
+ topicQuery.oninput=()=>{
+  const term=topicQuery.value.trim().toLowerCase()
+  let count=0
+  for(const row of rows){
+   row.hidden=!row.textContent.toLowerCase().includes(term)
+   if(!row.hidden)count++
+  }
+  document.querySelector('#topic-count').textContent=count?'共 '+count+' 项':'未找到接口，试试其他关键词'
+ }
 }

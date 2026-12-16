@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	FAQ                                       string `json:",omitempty"`
 	Answer, UseCase                           string `json:",omitempty"`
 	Routing                                   Routing
 	Starts, Ends                              string

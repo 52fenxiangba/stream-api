@@ -99,7 +99,7 @@ if(select('#live')){
 if(select('#previewTheme')){
  const preview=select('#previewTheme'),form=preview.closest('form')
  function paint(){
- const scheme={stream:'#006d69',journal:'#334a86',forest:'#216042',sunset:'#994022'}
+ const scheme={signal:'#235acc',stream:'#006d69',journal:'#334a86',forest:'#216042',sunset:'#994022'}
  const color=form.elements.custom.checked?form.elements.accent.value:scheme[form.elements.theme.value]
  preview.style.background='linear-gradient(115deg,#0b1c2a 15%,'+color+')';preview.querySelector('small').style.textShadow='0 1px 3px #142332'
  preview.querySelector('small').textContent=form.elements.theme.selectedOptions[0].textContent+' · '+color

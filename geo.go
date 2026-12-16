@@ -68,6 +68,12 @@ func geoDocs(w http.ResponseWriter, r *http.Request) {
 			if a.Sample != "" && a.ID != "title" && a.ID != "favicon" && a.ID != "dns" && a.ID != "ssl" {
 				fmt.Fprintf(&out, "\n## q 示例\n\n    %s\n", strings.ReplaceAll(a.Sample, "\n", "\n    "))
 			}
+			if example := a.ExampleJSON(); example != "" {
+				fmt.Fprintf(&out, "\n## 返回示例\n\n    %s\n", strings.ReplaceAll(example, "\n", "\n    "))
+			}
+			for _, qa := range a.Questions() {
+				fmt.Fprintf(&out, "\n## %s\n\n%s\n", qa.Question, qa.Answer)
+			}
 			fmt.Fprintf(&out, "\n## 如何判断调用成功？\n\n检查 HTTP 状态码和 JSON 的 code。成功时读取 data，失败时查看 data 中的错误说明。\n\n[原文与在线调试](%s/docs/%s) · [接入指南](%s/guide)\n", base, a.ID, base)
 			break
 		}

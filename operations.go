@@ -89,6 +89,10 @@ func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 				if a.NoIndex || a.Keywords != "" {
 					continue
 				}
+			case "faq":
+				if a.NoIndex || a.FAQ != "" {
+					continue
+				}
 			case "custom":
 				if a.NoIndex || a.Answer == "" {
 					continue
@@ -150,6 +154,15 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 			}
 			if len([]rune(f("answertext"))) > 240 || len([]rune(f("usecase"))) > 240 {
 				return fmt.Errorf("简答和应用场景各限 240 字")
+			}
+			if r.PostForm.Has("faq") {
+				if _, err := parseFAQ(f("faq")); err != nil {
+					return err
+				}
+				if len(f("faq")) > 12000 {
+					return fmt.Errorf("常见问题过长")
+				}
+				items[i].FAQ = strings.TrimSpace(f("faq"))
 			}
 			items[i].Answer = strings.TrimSpace(f("answertext"))
 			items[i].UseCase = strings.TrimSpace(f("usecase"))
