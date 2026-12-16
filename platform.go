@@ -23,9 +23,10 @@ type CategoryConfig struct {
 type KeyRule struct{ Key, IPs, Scope string }
 type Verification struct{ Account, Legal, Ref, State, When, Note string }
 type Platform struct {
-	Categories    []CategoryConfig
-	Icons         map[string]string
-	Accent        string
+	Categories []CategoryConfig
+	Icons      map[string]string
+	Accent     string
+	Appearance
 	Log           []string
 	Rules         []KeyRule
 	Calendar      []string
@@ -274,7 +275,11 @@ func replaceKey(t *bolt.Tx, old, newKey string) error {
 	}
 	return t.Bucket([]byte("site")).Delete([]byte("key:" + old))
 }
+
+type Appearance struct{ Font, Radius string }
+
 func platformPage(t *bolt.Tx, p *Page) {
+	p.Appearance = read[Appearance](t, "appearance")
 	p.Accent = read[string](t, "accent")
 	if p.Tab == "groups" || p.Tab == "apis" || p.Tab == "new" {
 		p.Categories = categories(t, definitions(t))

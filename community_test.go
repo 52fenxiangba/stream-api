@@ -204,3 +204,44 @@ func TestConcurrentQuota(t *testing.T) {
 		return nil
 	})
 }
+
+func TestThemeEditor(t *testing.T) {
+	setup(t)
+	admin := User{Name: "admin", Admin: true}
+	v := url.Values{"font": {"serif"}, "radius": {"10"}, "custom": {"1"}, "accent": {"#30628f"}, "module": {"社区入口", "热门接口", "最新上架"}}
+	for _, theme := range []string{"stream", "forest", "sunset", "journal", "signal", "paper", "azure", "orbit"} {
+		v.Set("theme", theme)
+		if e := operate(admin, "theme", v); e != nil {
+			t.Fatal(theme, e)
+		}
+		w := httptest.NewRecorder()
+		routes().ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+		html := w.Body.String()
+		for _, want := range []string{"data-theme=\"" + theme + "\"", "data-font=\"serif\"", "data-radius=\"10\"", "--brand-color:#30628f", "</html>"} {
+			if !strings.Contains(html, want) {
+				t.Fatalf("%s missing %s", theme, want)
+			}
+		}
+	}
+	if operate(User{Name: "alice"}, "theme", v) == nil {
+		t.Fatal("role")
+	}
+	v.Set("theme", "paper")
+	v["module"] = []string{"热门接口", "最新上架", "社区入口"}
+	for key, bad := range map[string]string{"theme": "unknown", "font": "url()", "radius": "-1", "accent": "#fff", "module": "missing"} {
+		prev := v[key]
+		v.Set(key, bad)
+		if operate(admin, "theme", v) == nil {
+			t.Fatal(key)
+		}
+		v[key] = prev
+	}
+	if e := db.View(func(tx *bolt.Tx) error {
+		if read[string](tx, "theme") != "orbit" || modules(tx)[0] != "社区入口" || read[Appearance](tx, "appearance").Font != "serif" {
+			return fmt.Errorf("partial theme save")
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+}

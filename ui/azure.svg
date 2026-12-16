@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 350" fill="none">
+<defs>
+<linearGradient id="glass" x2="0" y2="1"><stop stop-color="#bdeaff" stop-opacity=".9"/><stop offset="1" stop-color="#2377ea" stop-opacity=".2"/></linearGradient>
+<pattern id="grid" width="80" height="40" patternUnits="userSpaceOnUse"><path d="M0 20 40 0 80 20 40 40Z" stroke="#8aceff" opacity=".3"/></pattern>
+<g id="tower" stroke="#aceaff"><path d="M0 0v180l42 21V21Z" fill="#1458c8"/><path d="M42 21v180l42-21V0Z" fill="url(#glass)"/><path d="M0 0 42-21 84 0 42 21Z" fill="#a9e3ff"/><path d="M12 20v150m9-145v150m9-145v150" opacity=".4"/></g>
+</defs>
+<path d="M0 0h540v350H0z" fill="url(#grid)"/>
+<path d="m0 260 160-80 80 40 200-100 100 50M0 300l240-120 300 150" stroke="#9fefff" stroke-width="2"/>
+<use href="#tower" x="354" y="110"/><use href="#tower" x="270" y="62"/><use href="#tower" x="185" y="152"/><use href="#tower" x="320" y="195"/>
+<g fill="#fff"><circle cx="160" cy="180" r="5"/><circle cx="440" cy="120" r="5"/><circle cx="80" cy="260" r="5"/></g></svg>

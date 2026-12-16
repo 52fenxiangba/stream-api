@@ -289,12 +289,13 @@ if(mailForm){
 
 const tone=document.querySelector('#tone')
 function setTone(mode){
- document.body.dataset.tone=mode
+ document.body.dataset.preference=mode
+ document.body.dataset.tone=mode==='auto'&&document.body.dataset.theme==='orbit'?'dark':mode
  document.documentElement.style.colorScheme=mode==='auto'?'light dark':mode
  if(tone)tone.textContent=mode==='dark'?'深色':mode==='light'?'浅色':'自动'
 }
 setTone(loadLocal('tone','auto'))
-if(tone)tone.onclick=()=>{const next={auto:'light',light:'dark',dark:'auto'}[document.body.dataset.tone]||'auto';setTone(next);saveLocal('tone',next)}
+if(tone)tone.onclick=()=>{const next={auto:'light',light:'dark',dark:'auto'}[document.body.dataset.preference]||'auto';setTone(next);saveLocal('tone',next)}
 
 let traceEpoch=0
 const traceBox=document.querySelector('#traces')

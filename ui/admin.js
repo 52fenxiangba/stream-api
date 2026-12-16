@@ -96,15 +96,49 @@ if(select('#live')){
  }
  setTimeout(updateLive,10000)
 }
-if(select('#previewTheme')){
- const preview=select('#previewTheme'),form=preview.closest('form')
- function paint(){
- const scheme={signal:'#235acc',stream:'#006d69',journal:'#334a86',forest:'#216042',sunset:'#994022'}
- const color=form.elements.custom.checked?form.elements.accent.value:scheme[form.elements.theme.value]
- preview.style.background='linear-gradient(115deg,#0b1c2a 15%,'+color+')';preview.querySelector('small').style.textShadow='0 1px 3px #142332'
- preview.querySelector('small').textContent=form.elements.theme.selectedOptions[0].textContent+' · '+color
+const frame=select('#previewTheme')
+if(frame){
+ const form=select('#appearance'),fields=form.elements,viewport=select('#viewport')
+ const note=select('#preview-note')
+ if(mobile.matches)viewport.value='390'
+ function fit(){
+  const width=Number(viewport.value),scale=Math.min(1,frame.parentElement.clientWidth/width)
+  if(!scale)return
+  frame.style.width=width+'px'
+  frame.style.height=Math.ceil(frame.parentElement.clientHeight/scale)+'px'
+  frame.style.transform='scale('+scale+')'
  }
- form.oninput=paint;paint()
+ function paint(){
+  const body=frame.contentDocument?.body
+  if(!body?.querySelector('.hero'))return
+  const theme=fields.theme.value
+  body.dataset.theme=theme
+  body.dataset.tone=theme==='orbit'?'dark':'auto'
+  body.className=theme
+  body.dataset.font=fields.font.value
+  body.dataset.radius=fields.radius.value
+  body.style.setProperty('--brand-color',fields.custom.checked?fields.accent.value:'')
+  const modules=new Map([...body.querySelectorAll('[data-module]')].map(row=>[row.dataset.module,row]))
+  for(const input of form.querySelectorAll('[name=module]')){
+   const row=modules.get(input.value)
+   if(row)row.parentElement.append(row)
+  }
+  note.textContent=fields.theme.selectedOptions[0].textContent
+  fit()
+ }
+ new ResizeObserver(fit).observe(frame.parentElement)
+ new MutationObserver(paint).observe(select('#modules'),{childList:true})
+ form.addEventListener('input',paint)
+ viewport.onchange=fit
+ frame.onload=paint
+ fetch('/',{credentials:'omit'}).then(async response=>{
+  if(!response.ok)throw Error()
+  const doc=new DOMParser().parseFromString(await response.text(),'text/html')
+  if(!doc.querySelector('.hero'))throw Error()
+  doc.querySelectorAll('script,iframe,object,embed,dialog,meta[http-equiv]').forEach(el=>el.remove())
+  doc.body.inert=true
+  frame.srcdoc='<!doctype html>'+doc.documentElement.outerHTML
+ }).catch(()=>{note.textContent='预览暂不可用，请刷新重试'})
 }
 
 const batch=select('#bulkForm')

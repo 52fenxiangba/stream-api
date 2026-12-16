@@ -233,8 +233,31 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		return put(t, "response:"+id, v)
 	case "theme":
-		if f("theme") != "signal" && f("theme") != "forest" && f("theme") != "sunset" && f("theme") != "stream" && f("theme") != "journal" {
+		switch f("theme") {
+		case "stream", "signal", "journal", "forest", "sunset", "paper", "orbit", "azure":
+		default:
 			return invalid
+		}
+		if r.PostForm.Has("module") {
+			if e := saveModules(t, r); e != nil {
+				return e
+			}
+		}
+		if r.PostForm.Has("font") || r.PostForm.Has("radius") {
+			look := Appearance{f("font"), f("radius")}
+			switch look.Font {
+			case "system", "serif", "mono":
+			default:
+				return invalid
+			}
+			switch look.Radius {
+			case "auto", "0", "10", "24":
+			default:
+				return invalid
+			}
+			if e := put(t, "appearance", look); e != nil {
+				return e
+			}
 		}
 		if r.PostForm.Has("accent") {
 			color := ""
