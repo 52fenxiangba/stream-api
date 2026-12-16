@@ -33,7 +33,7 @@ func cached(a API, q string, load func() (any, int)) (any, int) {
 	if a.TTL <= 0 {
 		return load()
 	}
-	key := strings.Join([]string{a.ID, a.Endpoint, a.Param, a.FieldPath, fmt.Sprint(a.TTL, a.Routing), q}, "\x00")
+	key := strings.Join([]string{a.ID, a.Endpoint, a.Param, a.FieldPath, fmt.Sprint(a.TTL, a.Routing) + a.CacheRevision, q}, "\x00")
 	v, _, _ := flight.Do(key, func() (any, error) {
 		lookupCount.Add(1)
 		cacheLock.Lock()

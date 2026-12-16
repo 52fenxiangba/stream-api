@@ -19,6 +19,8 @@ type Routing struct {
 	Timeout, Retries int
 }
 type SourceRow struct {
+	Failures                           int
+	RetryAt                            int64
 	ID, Host                           string
 	Position, Calls, OK, Average, Last int
 	Percent                            float64
@@ -111,6 +113,9 @@ func saveSources(t *bolt.Tx, r *http.Request) error {
 				route.Backups[j-1] = o
 			}
 		}
+		if f("purge") == "1" {
+			a.CacheRevision = uuid()
+		}
 		a.Routing = route
 		if e := put(t, "catalog-v4", true); e != nil {
 			return e
@@ -127,8 +132,16 @@ func routed(a API, q string) (any, int) {
 	}
 	var data any = "上游暂不可用"
 	status := 503
-	for pos, o := range a.origins() {
+	origins := a.origins()
+	for pos, o := range origins {
 		if !endpointOK(o.Endpoint) {
+			continue
+		}
+		k := originKey(a.ID, o)
+		sourceLock.Lock()
+		retryAt := sourceStats[k].RetryAt
+		sourceLock.Unlock()
+		if retryAt > time.Now().Unix() && pos+1 < len(origins) && endpointOK(origins[pos+1].Endpoint) {
 			continue
 		}
 		for attempt := 0; attempt <= a.Routing.Retries; attempt++ {
@@ -145,12 +158,20 @@ func routed(a API, q string) (any, int) {
 			endpoint := o.Endpoint + "?" + url.Values{o.Param: {q}}.Encode()
 			start := time.Now()
 			data, status = fetchJSON(c, endpoint, "", env(token), o.Field, "", nil)
-			k := originKey(a.ID, o)
 			sourceLock.Lock()
 			v := sourceStats[k]
 			v.Calls++
 			v.Last = status
 			v.Average += int(time.Since(start).Milliseconds())
+			if status >= 500 {
+				v.Failures++
+				if v.Failures >= 3 {
+					v.RetryAt = time.Now().Unix() + 60
+				}
+			} else {
+				v.Failures = 0
+				v.RetryAt = 0
+			}
 			if status == 200 {
 				v.OK++
 			}

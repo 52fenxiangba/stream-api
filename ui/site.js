@@ -315,6 +315,7 @@ function addTrace(method,status,elapsed,q){
  const summary=document.createElement('span')
  summary.textContent=new Date().toLocaleTimeString('zh-CN')+' · '+method+' · '+status+' · '+elapsed+' ms'
  line.append(summary)
+ line.dataset.trace=JSON.stringify({time:new Date().toISOString(),method,status,elapsedMs:elapsed})
  if(q!==null){
  const restore=document.createElement('button')
  restore.type='button';restore.textContent='回填'
@@ -334,6 +335,15 @@ function addTrace(method,status,elapsed,q){
 if(traceBox){
  const clear=()=>{traceEpoch++;traceBox.querySelector('ol').replaceChildren();traceBox.querySelector('summary span').textContent=0}
 
+ document.querySelector('#export-traces').onclick=()=>{
+ const rows=Array.from(traceBox.querySelectorAll('[data-trace]'),el=>JSON.parse(el.dataset.trace))
+ if(!rows.length){traceBox.querySelector('summary span').textContent='0 · 暂无记录';return}
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(rows,null,2)],{type:'application/json'}))
+ link.download='debug-'+docID+'.json'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+ }
  const keep=document.querySelector('#keep-q')
  keep.checked=false
  keep.onchange=()=>{if(!keep.checked)clear()}
@@ -377,4 +387,19 @@ if(topicQuery){
   }
   document.querySelector('#topic-count').textContent=count?'共 '+count+' 项':'未找到接口，试试其他关键词'
  }
+}
+
+const serviceFilter=document.querySelector('#service-filter')
+if(serviceFilter){
+ const services=document.querySelectorAll('[data-service]')
+ serviceFilter.oninput=()=>{
+  const q=serviceFilter.value.trim().toLowerCase()
+  let total=0
+  for(const row of services){
+   row.hidden=!(row.dataset.service+' '+row.textContent).toLowerCase().includes(q)
+   if(!row.hidden)total++
+  }
+  document.querySelector('#service-count').textContent='共 '+total+' 个接口'
+ }
+ serviceFilter.oninput()
 }

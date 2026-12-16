@@ -114,6 +114,9 @@ func (p *Page) speedBoard(t *bolt.Tx) {
 			continue
 		}
 		m := read[Metrics](t, "metrics:"+a.ID)
+		if m.SuccessCalls > 0 {
+			m.Calls, m.Micros, m.Errors = m.SuccessCalls, m.SuccessMicros, 0
+		}
 		if m.Calls < 3 || m.Errors != 0 || m.Micros <= 0 {
 			continue
 		}

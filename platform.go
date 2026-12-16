@@ -20,7 +20,11 @@ type CategoryConfig struct {
 	Name, Icon             string
 	Rank, Count            int
 }
-type KeyRule struct{ Key, IPs, Scope string }
+type KeyRule struct {
+	Key, IPs, Scope, App, Last string
+	Disabled                   bool
+	Calls, Errors              int
+}
 type Verification struct{ Account, Legal, Ref, State, When, Note string }
 type Platform struct {
 	Categories []CategoryConfig
@@ -212,6 +216,9 @@ func keyPermitted(t *bolt.Tx, r *http.Request, id string) bool {
 		return true
 	}
 	v := keyRule(t, key)
+	if v.Disabled {
+		return false
+	}
 	if v.Scope != "" && !slices.Contains(strings.Fields(v.Scope), id) {
 		return false
 	}
@@ -261,11 +268,20 @@ func saveRule(t *bolt.Tx, u User, r *http.Request) error {
 			return fmt.Errorf("请填写有效接口 ID")
 		}
 	}
-	return put(t, "rule:"+k, KeyRule{IPs: strings.Join(ips, " "), Scope: strings.Join(scope, " ")})
+	v := read[KeyRule](t, "rule:"+k)
+	v.IPs, v.Scope = strings.Join(ips, " "), strings.Join(scope, " ")
+	if r.PostForm.Has("app") {
+		v.App = strings.TrimSpace(r.PostFormValue("app"))
+		if len([]rune(v.App)) > 40 {
+			return fmt.Errorf("应用名最多 40 字")
+		}
+		v.Disabled = r.PostFormValue("disabled") == "1"
+	}
+	return put(t, "rule:"+k, v)
 }
 func replaceKey(t *bolt.Tx, old, newKey string) error {
 	v := read[KeyRule](t, "rule:"+old)
-	if newKey != "" && (v.IPs != "" || v.Scope != "") {
+	if newKey != "" && v != (KeyRule{}) {
 		if e := put(t, "rule:"+newKey, v); e != nil {
 			return e
 		}

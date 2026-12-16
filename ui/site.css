@@ -377,3 +377,5 @@ body:is([data-theme=paper],[data-theme=azure],[data-theme=orbit],[style*="--bran
  .account-strip strong{font-size:clamp(16px,4.6vw,22px)}
 }
 body:is([data-radius="0"],[data-radius="10"],[data-radius="24"]) :is(#library .card,.hero,.hero .search,article,.shortnav a,.account-strip a,.api-intro,.api-path,.explore,.topic-head,form button,form input:not([type=checkbox]),form select,form textarea){border-radius:var(--radius)}
+
+article[data-service][hidden]{display:none}#services{scroll-margin-top:24px}#export-traces{margin:8px 0}

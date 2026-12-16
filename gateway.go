@@ -19,6 +19,8 @@ func (a API) Success() string {
 }
 
 type Metrics struct {
+	SuccessCalls        int
+	SuccessMicros       int64
 	Calls, Errors, Last int
 	Micros              int64
 }
@@ -262,6 +264,14 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, key := range []string{"metrics:" + id, "daily:" + today()} {
 			m := read[Metrics](t, key)
+			if m.SuccessCalls == 0 && m.Errors == 0 {
+				m.SuccessCalls = m.Calls
+				m.SuccessMicros = m.Micros
+			}
+			if status == 200 {
+				m.SuccessCalls++
+				m.SuccessMicros += elapsed
+			}
 			m.Calls++
 			m.Last = status
 			m.Micros += elapsed
@@ -276,6 +286,15 @@ func call(w http.ResponseWriter, r *http.Request) {
 			fail := 0
 			if status != 200 {
 				fail = 1
+			}
+			if k := r.Header.Get("X-API-Key"); k != "" && read[string](t, "key:"+k) == user.Name {
+				rule := read[KeyRule](t, "rule:"+k)
+				rule.Calls++
+				rule.Errors += fail
+				rule.Last = stamp()
+				if e := put(t, "rule:"+k, rule); e != nil {
+					return e
+				}
 			}
 			if e := activity(t, user.Name, 1, fail, 0, 0); e != nil {
 				return e

@@ -229,6 +229,11 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		if e := setSchedule(t, r, &a); e != nil {
 			return e
 		}
+		if old := items[i]; op == "api" && old.ID == id && old.Access() != a.Access() {
+			if e := event(t, "changes:"+id, "访问条件变更 · "+old.Access()+" → "+a.Access()); e != nil {
+				return e
+			}
+		}
 		items[i] = a
 		if e := put(t, "catalog-v4", true); e != nil {
 			return e

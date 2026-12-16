@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	CacheRevision                             string `json:",omitempty"`
 	LongTail                                  string `json:",omitempty"`
 	FAQ                                       string `json:",omitempty"`
 	Answer, UseCase                           string `json:",omitempty"`

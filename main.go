@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-//go:embed ui/*
+//go:embed ui/* sdk/*
 var files embed.FS
 var tpl = template.Must(template.New("").Funcs(template.FuncMap{"version": func() string { return releaseVersion }, "selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
@@ -255,6 +255,8 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /docs/{id}", page)
 	m.HandleFunc("GET /category/{group}", page)
 	m.HandleFunc("GET /status", page)
+	m.HandleFunc("GET /status.json", statusFeed)
+	m.HandleFunc("GET /sdk/{file}", downloadSDK)
 	m.HandleFunc("GET /posts", page)
 	m.HandleFunc("GET /posts/{slug}", page)
 	m.HandleFunc("GET /guide/{lesson}", page)

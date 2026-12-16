@@ -114,6 +114,12 @@ func observe(t *bolt.Tx, id string, status int, elapsed int64) error {
 		}
 	}
 	if failed != (v.Failures >= 3) {
+		if e := event(t, "incident:"+id, fmt.Sprintf("%s · HTTP %d", v.State, status)); e != nil {
+			return e
+		}
+		if e := event(t, "mail:admin", fmt.Sprintf("接口告警 · %s · %s · HTTP %d", id, v.State, status)); e != nil {
+			return e
+		}
 		if e := event(t, "alerts", fmt.Sprintf("%s · %s · HTTP %d", id, v.State, status)); e != nil {
 			return e
 		}

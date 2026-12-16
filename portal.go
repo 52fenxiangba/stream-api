@@ -28,6 +28,8 @@ type IncomeRank struct {
 	Amount int
 }
 type Portal struct {
+	Incidents, PublicChanges                      []string
+	SampleTotal, SampleOK, Healthy, Down, Unknown int
 	MenuStyle
 	IconOptions                     map[string]string
 	Points, Unread                  int
@@ -108,13 +110,25 @@ func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
 			if paused(t, a.ID) {
 				h.State = "自动暂停"
 			}
+			switch h.State {
+			case "正常":
+				p.Healthy++
+			case "暂无样本":
+				p.Unknown++
+			default:
+				p.Down++
+			}
 			p.Health = append(p.Health, h)
 		}
 		if p.StatusName != "" {
+			p.Incidents = read[[]string](t, "incident:"+p.StatusID)
+			p.PublicChanges = read[[]string](t, "changes:"+p.StatusID)
 			for i := 13; i >= 0; i-- {
 				day := dateAgo(i)
 				d := read[CheckDay](t, "uptime:"+p.StatusID+":"+day)
 				d.Date = day[5:]
+				p.SampleTotal += d.Total
+				p.SampleOK += d.OK
 				if d.Total > 0 {
 					d.Percent = d.OK * 100 / d.Total
 				}
