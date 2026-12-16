@@ -406,11 +406,12 @@ if(postQuery){
 const topicQuery=document.querySelector('#topic-query')
 if(topicQuery){
  const rows=[...document.querySelectorAll('.topic-grid a')]
- topicQuery.oninput=()=>{
+ const free=document.querySelector("#topic-free")
+ free.onchange=topicQuery.oninput=()=>{
   const term=topicQuery.value.trim().toLowerCase()
   let count=0
   for(const row of rows){
-   row.hidden=!row.textContent.toLowerCase().includes(term)
+   row.hidden=(free.checked&&row.dataset.free!=="true")||!row.textContent.toLowerCase().includes(term)
    if(!row.hidden)count++
   }
   document.querySelector('#topic-count').textContent=count?'共 '+count+' 项':'未找到接口，试试其他关键词'

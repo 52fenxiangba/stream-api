@@ -418,3 +418,19 @@ body[data-theme=aurora][data-tone=dark]{--bg:#071a20;--panel:#0e2930;--line:#214
 
 #dock-choice path{display:none}
 #dock-choice[href="/ranking"] [data-choice=ranking],#dock-choice[href="/plans"] [data-choice=plans],#dock-choice[href="/posts"] [data-choice=posts],#dock-choice[href="/developer"] [data-choice=developer]{display:block}
+
+.param-sheet{display:grid;grid-template-columns:auto minmax(0,1fr);margin:16px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.param-sheet dt,.param-sheet dd{margin:0;padding:12px;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+.param-sheet dt{background:var(--wash);font-weight:600}
+.param-sheet dd code{white-space:pre-wrap}
+.param-sheet :nth-last-child(-n+2){border:0}
+.topic-tools label:has(#topic-free){display:flex;align-items:center;gap:8px;flex:none;min-height:44px}
+#topic-free{width:20px;height:20px}
+.topic-links a,.hot-queries a{background:var(--wash);border-radius:12px;padding:0 12px;overflow-wrap:anywhere}
+@media(max-width:680px){
+ .shortnav{display:flex;flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;gap:8px;scrollbar-width:thin}
+ .shortnav a{flex:none;scroll-snap-align:start;padding:6px 14px}
+ .topic-grid .card:nth-child(n+7),#library .tile:nth-child(n+7){content-visibility:auto;contain-intrinsic-size:auto 190px}
+ .topic-tools label:first-child{flex-basis:100%}
+ .param-sheet dd,.param-sheet dt{padding:10px 8px}
+}

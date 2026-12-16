@@ -102,7 +102,8 @@ func page(w http.ResponseWriter, r *http.Request) {
 		p.Site = settings(t)
 		if p.Path == "/" {
 			homepage(t, &p)
-			p.Popular, _ = popularSearches(t, p.Items)
+			p.Popular, p.KeywordsTop = popularSearches(t, p.Items)
+			p.KeywordsTop = visibleTerms(p.KeywordsTop, p.Items)
 			p.Title = p.Site.Title
 			p.Desc = p.Site.Desc
 		}

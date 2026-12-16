@@ -250,3 +250,16 @@ if(drafts){
  drafts.onchange=countDrafts
  countDrafts()
 }
+
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button[data-tail]')
+ if(!button)return
+ const box=button.form.elements.longtail
+ const terms=box.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean)
+ const word=button.textContent.trim()
+ if(!terms.includes(word)&&terms.length<12){
+  box.value+=(box.value&&!box.value.endsWith('\n')?'\n':'')+word
+  box.dispatchEvent(new Event('input',{bubbles:true}))
+ }
+ box.focus()
+})

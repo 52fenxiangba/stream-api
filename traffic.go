@@ -104,6 +104,11 @@ func trafficPanel(t *bolt.Tx, p *Page) {
 		p.Timeline = append(p.Timeline, v.SearchTrend)
 		p.SearchVisits += v.Visits
 		p.AIVisits += v.AI
+		if i < 7 {
+			p.AIRecent += v.AI
+		} else {
+			p.AIPrior += v.AI
+		}
 		for k, n := range v.Crawled {
 			crawls[k] += n
 		}
@@ -147,9 +152,17 @@ func contentJobs(pages []Post, items []API, issues []string) []SEOJob {
 		}
 	}
 	seen := map[string]string{}
-	for _, v := range pages {
+	var sets []map[[5]rune]bool
+	for i, v := range pages {
 		body := strings.ToLower(strings.Join(strings.Fields(v.Body), ""))
 		link := "/admin/posts?edit=" + url.QueryEscape(v.Slug)
+		if i < 100 {
+			s := shingles(body)
+			if j, n := matchArticle(s, sets); n >= 70 && seen[body] == "" {
+				add(fmt.Sprintf("%s 与 %s 开头相似度 %d%%，请核对重复段落", v.Title, pages[j].Title, n), link)
+			}
+			sets = append(sets, s)
+		}
 		if first := seen[body]; first != "" {
 			add(v.Title+" 与 "+first+" 正文重复，请合并或重写", link)
 		} else {

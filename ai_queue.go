@@ -24,6 +24,9 @@ func aiPanel(t *bolt.Tx, p *Page, r *http.Request) {
 	for _, a := range list(t) {
 		if !a.closed() && !a.NoIndex && !a.Missing {
 			p.EligibleAI = append(p.EligibleAI, a)
+			if q.Get("tutorial") == a.ID {
+				p.TutorialTarget = a.ID
+			}
 		}
 	}
 	p.GenerationJobs = read[[]AIJob](t, "ai-jobs")
@@ -31,6 +34,9 @@ func aiPanel(t *bolt.Tx, p *Page, r *http.Request) {
 		if job.ID == q.Get("job") {
 			p.SelectedJob = job
 			p.Comparison = read[AIResult](t, "ai-copy:"+job.ID)
+			if job.Kind == "教程" && job.State == "待审核" {
+				p.SimilarWarning = similarWarning(p.Comparison.After.Body, published(t, true))
+			}
 		}
 	}
 	for i := 0; i < 7; i++ {

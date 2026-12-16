@@ -47,11 +47,13 @@ type ScanPoint struct {
 	External                       bool
 }
 type Insights struct {
-	Terms      []TrendTerm
-	Misses     []RankRow
-	MissCount  int
-	Scans      []ScanPoint
-	ScanChange string
+	Ideas             []TopicIdea
+	AIRecent, AIPrior int
+	Terms             []TrendTerm
+	Misses            []RankRow
+	MissCount         int
+	Scans             []ScanPoint
+	ScanChange        string
 }
 
 func scanPoint(s SEOReport) ScanPoint {

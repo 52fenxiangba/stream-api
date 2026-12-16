@@ -1,3 +1,9 @@
+# 溪流 API v3.6.0 验证记录
+
+- TestTopicSelection、TestArticleOverlap、TestTutorialBatchReview 通过，覆盖隐藏接口与过期词过滤、文档分级和长尾建议、相似与全文重复提示、双接口模拟生成及待审核状态。
+- Chrome 1366 和 390 像素视口检查首页热词、搜索点击到选题预选、长尾词填入、参数表和分类免费筛选。暖笺 TestRenderedPages 通过（9.524s），极光 go test -count=1 ./... 通过（16.066s）。
+- site.js、admin.js 语法检查与 go vet ./... 通过。完成 Linux、Windows amd64 构建。未调用真实模型，未在生产环境测量速度或搜索流量变化。
+
 # 溪流 API v3.5.0 验证记录
 
 - 本地临时数据库测试 TestSEOFillReview、TestSEOOperations 通过。覆盖批量保留自定义标题、模拟模型补缺及审核、百度与必应独立清除、路径去参数、异常站内信、正文长尾词匹配和 12 组 FAQ。
