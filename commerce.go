@@ -19,6 +19,7 @@ type Case struct {
 	Amount                    int
 }
 type Commerce struct {
+	Billing
 	Sales               []Sale
 	Cases               []Case
 	Earnings, Remaining int
@@ -50,6 +51,11 @@ func commercePage(t *bolt.Tx, p *Page) {
 	if p.Path == "/" {
 		p.Modules = modules(t)
 	}
+	if p.Item.Fee > 0 {
+		p.Meter = read[Meter](t, "meter:"+p.Item.ID)
+		p.TrialLeft = max(0, p.Meter.Trials-read[int](t, "trial:"+n+":"+p.Item.ID))
+		p.PassEnd = passEnd(t, n, p.Item.ID)
+	}
 	if p.Item.Fee > 0 && n != "" {
 		p.Remaining = read[int](t, packKey(n, p.Item.ID))
 		if p.Token == "" {
@@ -67,9 +73,14 @@ func commercePage(t *bolt.Tx, p *Page) {
 		}
 	}
 	if p.Path == "/member" {
+		p.SpendLimit = read[int](t, "spend-limit:"+n)
+		p.TodaySpent = read[IncomeRank](t, "buyer:"+today()+":"+n).Amount
 		p.Messages = read[[]string](t, "mail:"+n)
 		p.Earnings = read[int](t, "earn:"+n)
 		for _, a := range p.Items {
+			if end := passEnd(t, n, a.ID); end != "" {
+				p.Packs = append(p.Packs, a.Name+" · 独立授权至 "+end)
+			}
 			if count := read[int](t, packKey(n, a.ID)); count > 0 {
 				p.Packs = append(p.Packs, fmt.Sprintf("%s · %d 次", a.Name, count))
 			}
@@ -120,50 +131,37 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		return bad
 	}
 	switch op {
-	case "pack":
+	case "spend-limit":
+		limit := num("limit")
+		if limit < 0 || limit > 100000000 {
+			return bad
+		}
+		return put(t, "spend-limit:"+n, limit)
+	case "pack", "pass":
 		for _, a := range definitions(t) {
 			if a.ID != id {
 				continue
 			}
 			count := num("count")
-			if a.closed() || missing(a) || a.Fee <= 0 || num("fee") != a.Fee || count != 1 && count != 10 && count != 100 || !a.eligible(u) {
+			if a.closed() || missing(a) || a.Fee <= 0 || num("fee") != a.Fee || op == "pack" && count != 1 && count != 10 && count != 100 || !a.eligible(u) {
 				return bad
+			}
+			if op == "pass" {
+				price := read[Meter](t, "meter:"+id).Pass
+				if price <= 0 || price != num("price") || passEnd(t, n, id) != "" {
+					return bad
+				}
+				if e := chargeAPI(t, u, a, price, id+" 独立授权 30 天"); e != nil {
+					return e
+				}
+				return put(t, "pass:"+n+":"+id, time.Now().Add(30*24*time.Hour).Unix())
 			}
 			cost := count * a.Fee
 			if cost > u.Balance {
 				return fmt.Errorf("余额不足")
 			}
-			owner := read[string](t, "author:"+id)
-			if owner == n {
-				return fmt.Errorf("不可购买自己发布的接口")
-			}
-			u.Balance -= cost
-			if e := saveUser(t, u); e != nil {
+			if e := chargeAPI(t, u, a, cost, fmt.Sprintf("%s × %d", id, count)); e != nil {
 				return e
-			}
-			if e := ledger(t, u, fmt.Sprintf("购买 %s × %d", id, count), -cost); e != nil {
-				return e
-			}
-			if share := cost * a.Share / 100; owner != "" && share > 0 {
-				if e := activity(t, owner, 0, 0, 0, share); e != nil {
-					return e
-				}
-				if e := put(t, "earn:"+owner, read[int](t, "earn:"+owner)+share); e != nil {
-					return e
-				}
-				total := read[IncomeRank](t, "earned-total:"+owner)
-				total.Name = owner
-				total.Amount += share
-				if e := put(t, "earned-total:"+owner, total); e != nil {
-					return e
-				}
-				msg := fmt.Sprintf("%s 分成入账 %d 分 · %s", owner, share, id)
-				if e := event(t, "mail:"+owner, msg); e != nil {
-					return e
-				}
-				if e := recordFinance(t, msg); e != nil {
-					return e
-				}
 			}
 			k := packKey(n, id)
 			return put(t, k, read[int](t, k)+count)

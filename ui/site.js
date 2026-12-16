@@ -215,7 +215,9 @@ document.querySelector('#debug')?.addEventListener('reset',()=>{
 document.querySelector('#debug')?.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,out=document.querySelector('pre[aria-live]'),img=document.querySelector('#preview'),button=form.querySelector('button')
- const paid=Number(form.dataset.fee)>0;if(paid&&!confirm('成功后将扣除 1 次已购额度，继续吗？'))return;const headers=paid?{'X-Use-Pack':'1'}:{}
+ const paid=Number(form.dataset.fee)>0,mode=form.querySelector('#billing-mode')?.value||'Pack'
+ if(paid&&mode!=='Pass'&&!confirm(mode==='Trial'?'成功后将扣除 1 次试用额度，继续吗？':'成功后将扣除 1 次已购额度，继续吗？'))return
+ const headers=paid?{['X-Use-'+mode]:'1'}:{}
  const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;form.querySelector('button[type=reset]').disabled=true;img.hidden=true;out.textContent='请求中…'
  const start=performance.now(),fd=new FormData(form)
  const remember=document.querySelector('#keep-q').checked,epoch=traceEpoch

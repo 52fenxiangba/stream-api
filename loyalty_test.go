@@ -47,20 +47,20 @@ func TestCommissionLifecycle(t *testing.T) {
 	if err := db.Update(func(tx *bolt.Tx) error {
 		p := Page{Path: "/admin", Me: User{Admin: true}, Dashboard: Dashboard{Tab: "loyalty"}}
 		loyaltyPage(tx, &p)
-		if p.Converted != 1 || p.Conversion != "100.0%" || p.CommissionTotal != 200 || read[int](tx, "earn:bob") != 200 {
+		if read[Revenue](tx, "revenue:"+today()).Referral != 200 || p.Converted != 1 || p.Conversion != "100.0%" || p.CommissionTotal != 200 || read[int](tx, "earn:bob") != 200 {
 			return fmt.Errorf("conversion")
 		}
 		o := read[Order](tx, "order:order1")
 		if e := beginRefund(tx, &o); e != nil {
 			return e
 		}
-		if read[int](tx, "earn:bob") != 0 {
+		if read[Revenue](tx, "revenue:"+today()).Referral != 0 || read[int](tx, "earn:bob") != 0 {
 			return fmt.Errorf("no reversal")
 		}
 		if e := closeRefund(tx, o, false); e != nil {
 			return e
 		}
-		if read[int](tx, "earn:bob") != 200 || read[int](tx, "vip-credit:alice") != 300 {
+		if read[Revenue](tx, "revenue:"+today()).Referral != 200 || read[int](tx, "earn:bob") != 200 || read[int](tx, "vip-credit:alice") != 300 {
 			return fmt.Errorf("restore")
 		}
 		return nil

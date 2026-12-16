@@ -1,0 +1,36 @@
+{{define "revenue"}}
+<article><h2>近七日经营明细</h2>
+<p>消费按余额实扣统计，含会员、次数包、授权和按量付费。充值不重复计入。估算毛利扣除作者分成、净返佣和已配置的成功调用成本，未计税费与固定支出。</p>
+{{range $i,$v:=.RevenueDays}}<details {{if not $i}}open{{end}}><summary>{{.Day}} · 消费 ¥{{money .Spent}} · 估算毛利 ¥{{money .Margin}}</summary>
+<p>作者分成 ¥{{money .Shares}}　净返佣 ¥{{money .Referral}}　调用成本 ¥{{money .Cost}}</p><small>计费或核算成本的成功调用 {{.Calls}} 次 · 其中试用 {{.Trials}} 次 · 消费预警 {{.Alerts}} 次</small></details>{{end}}
+<a href="/admin/loyalty">查看推广转化与返佣</a> · <a href="/admin/finance">核对流水</a></article>
+<article><h2>今日消费前十</h2>{{range .Buyers}}<p>{{.Name}} · ¥{{money .Amount}}</p>{{else}}<p>今日暂无余额消费</p>{{end}}</article>
+<article><h2>接口计费策略</h2>
+<form method="get" action="/admin/revenue"><label>接口<select name="id">{{range .Items}}<option value="{{.ID}}" {{if eq .ID $.MeterAPI.ID}}selected{{end}}>{{.Name}} · {{.ID}}</option>{{end}}</select></label><button>载入配置</button></form>
+{{with .MeterAPI}}{{if .ID}}<h3>{{.Name}} · {{.Fee}} 分/次</h3>
+<p>试用、独立授权和按量扣费仅对收费接口生效，填 0 关闭对应选项。停售后已购授权仍可使用至到期。</p>
+<form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}">
+<label>每人累计试用次数<input name="trials" type="number" min="0" max="10000" value="{{$.Meter.Trials}}" required></label>
+<label>30 天授权价（分）<input name="pass" type="number" min="0" max="1000000" value="{{$.Meter.Pass}}" required></label>
+<label>每次成功调用成本（分）<input name="cost" type="number" min="0" max="100000" value="{{$.Meter.Cost}}" required></label>
+<label><input type="checkbox" name="balance" value="1" {{if $.Meter.Balance}}checked{{end}}>允许主密钥按次扣余额</label>
+{{template "captcha" $}}<button name="op" value="meter">保存 {{.ID}} 策略</button></form>{{end}}{{end}}</article>
+{{end}}
+{{define "paymentOptions"}}
+{{if .Meter.Trials}}<p>每人可试用 {{.Meter.Trials}} 次{{if .Me.Name}}，剩余 {{.TrialLeft}} 次{{end}}。请求头 <code>X-Use-Trial: 1</code></p>{{end}}
+{{if .Meter.Balance}}<p>按量付费需使用主密钥，单次价格上限以分为单位。请仅在服务端发送以下请求头。</p><pre>X-API-Key: YOUR_PRIMARY_KEY
+X-Use-Balance: 1
+X-Max-Fee: {{.Item.Fee}}</pre>{{end}}
+{{if .PassEnd}}<p>独立授权至 {{.PassEnd}} · 使用 <code>X-Use-Pass: 1</code></p>{{else if .Meter.Pass}}
+<p>本接口 30 天独立授权 ¥{{money .Meter.Pass}}，有效期内无需次数包。会员、日限额和分钟限制仍有效，不自动续费。</p>
+{{if .Me.Name}}<form action="/action" method="post"><input type="hidden" name="id" value="{{.Item.ID}}"><input type="hidden" name="fee" value="{{.Item.Fee}}"><input type="hidden" name="price" value="{{.Meter.Pass}}">{{template "captcha" .}}<button name="op" value="pass">从余额支付 ¥{{money .Meter.Pass}} 开通 30 天</button></form>{{end}}{{end}}
+{{end}}
+{{define "spendAlert"}}<article><h2>消费预警</h2><p>今日已消费 ¥{{money .TodaySpent}}。达到阈值后每天发送一次站内信，仍可继续消费。填 0 关闭。</p>
+<form action="/action" method="post"><label>每日消费阈值（分）<input name="limit" type="number" min="0" max="100000000" value="{{.SpendLimit}}" required></label>{{template "captcha" .}}<button name="op" value="spend-limit">保存预警</button></form></article>{{end}}
+{{define "enterprise"}}<details><summary>配置企业套餐</summary><p>同名更新，企业使用一个账户管理多个密钥。新购时保存权益，已有会员的权益保持到期。</p>
+<form action="/action" method="post"><input type="hidden" name="tier" value="企业版"><input type="hidden" name="super" value="1">
+<label>名称<input name="name" value="企业月卡" required></label><label>价格（分）<input name="price" type="number" min="1" max="1000000" required></label>
+<label>有效天数<input name="days" value="30" type="number" required></label>
+<label>每日次数<input name="daily" value="100000" type="number" required></label><label>每分钟次数<input name="minute" value="600" type="number" required></label>
+<label>密钥数<input name="keys" value="10" type="number" min="1" max="30" required></label><label>日志天数<input name="logs" value="30" type="number" min="1" max="90" required></label>
+{{template "captcha" .}}<button name="op" value="plan">保存企业套餐（含 SVIP 权限）</button></form></details>{{end}}

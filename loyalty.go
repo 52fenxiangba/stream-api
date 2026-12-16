@@ -120,6 +120,12 @@ func (o Order) postCommission(t *bolt.Tx, sign int, reason string) error {
 		return fmt.Errorf("返佣订单异常")
 	}
 	delta := sign * o.Commission
+	key := "revenue:" + today()
+	v := read[Revenue](t, key)
+	v.Referral += delta
+	if e := put(t, key, v); e != nil {
+		return e
+	}
 	for _, prefix := range []string{"earn:", "commission-total:"} {
 		k := prefix + n
 		if e := put(t, k, read[int](t, k)+delta); e != nil {

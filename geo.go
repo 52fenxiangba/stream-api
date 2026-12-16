@@ -57,7 +57,7 @@ func geoDocs(w http.ResponseWriter, r *http.Request) {
 				out.WriteString("- 在请求头 X-API-Key 中传入个人密钥。\n")
 			}
 			if a.Fee > 0 {
-				out.WriteString("- 另需请求头 X-Use-Pack: 1，成功后扣除次数。\n")
+				out.WriteString("- " + paymentHelp + "\n")
 			}
 			if a.Answer != "" {
 				fmt.Fprintf(&out, "\n## 简答\n\n%s\n", a.Answer)

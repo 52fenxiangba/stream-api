@@ -488,7 +488,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return invalid
 			}
 			return saveModules(t, r)
-		case "promo", "stop", "message", "resolve", "support", "withdraw", "pack":
+		case "promo", "stop", "message", "resolve", "support", "withdraw", "pack", "pass", "spend-limit":
 			return commerceAction(t, r, u, op)
 		case "checkin", "invite", "apply", "respond", "review", "moderate", "import", "theme":
 			return communityAction(t, r, u, op)
@@ -519,7 +519,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 			v.Disabled = !v.Disabled
 			v.Revision = rand.Text()
 			return saveUser(t, v)
-		case "api", "new", "plan", "cards", "adjust", "settings":
+		case "meter", "api", "new", "plan", "cards", "adjust", "settings":
 			return manage(t, r, op, &codes)
 		case "link":
 			v, e := url.Parse(f("url"))
@@ -540,7 +540,15 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo("/#library")
 		return
 	}
-	if op == "pack" || op == "favorite" {
+	if op == "meter" {
+		goTo("/admin/revenue?id=" + url.QueryEscape(f("id")))
+		return
+	}
+	if op == "spend-limit" {
+		goTo("/member")
+		return
+	}
+	if op == "pass" || op == "pack" || op == "favorite" {
 		goTo("/docs/" + f("id"))
 		return
 	}

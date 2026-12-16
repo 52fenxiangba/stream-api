@@ -182,7 +182,8 @@ func call(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var a API
 	var user User
-	var remaining int
+	mode := paymentMode(r)
+	var allowed bool
 	e := db.Update(func(t *bolt.Tx) error {
 		if settings(t).Maintenance {
 			return errMaintenance
@@ -207,7 +208,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if a.Fee > 0 {
-			remaining = read[int](t, packKey(user.Name, id))
+			allowed = authorizeCall(t, r, user, a, mode, false) == nil
 		}
 		return reserve(t, r, user)
 	})
@@ -246,21 +247,16 @@ func call(w http.ResponseWriter, r *http.Request) {
 		data, status = "密钥无效", 401
 	} else if !a.eligible(user) {
 		data, status = a.Access()+"，当前等级无权使用", 403
-	} else if a.Fee > 0 && (remaining < 1 || user.Name == "" || r.Header.Get("X-Use-Pack") != "1") {
-		data, status = "请购买接口次数并设置 X-Use-Pack: 1", 402
+	} else if a.Fee > 0 && !allowed {
+		data, status = errPayment.Error(), 402
 	} else {
 		data, status = input(a, r)
 	}
 	elapsed := time.Since(start).Microseconds()
-	noPack := fmt.Errorf("接口次数不足")
+
 	if e := db.Batch(func(t *bolt.Tx) error {
-		if status == 200 && a.Fee > 0 {
-			k := packKey(user.Name, id)
-			n := read[int](t, k)
-			if n < 1 {
-				return noPack
-			}
-			if e := put(t, k, n-1); e != nil {
+		if status == 200 {
+			if e := settleCall(t, r, user, a, mode); e != nil {
 				return e
 			}
 		}
@@ -303,7 +299,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}); e != nil {
-		if e == noPack {
+		if e == errPayment {
 			jsonReply(w, 402, e.Error())
 			return
 		}

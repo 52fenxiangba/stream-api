@@ -110,6 +110,9 @@ func ledger(t *bolt.Tx, u User, reason string, delta int) error {
 		}
 	}
 	if delta < 0 && strings.HasPrefix(reason, "购买 ") {
+		if e := recordSpend(t, u.Name, -delta); e != nil {
+			return e
+		}
 		if e := activity(t, u.Name, 0, 0, -delta, 0); e != nil {
 			return e
 		}
@@ -142,6 +145,17 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		return v
 	}
 	switch op {
+	case "meter":
+		m := Meter{num("trials"), num("pass"), num("cost"), f("balance") == "1"}
+		if m.Trials < 0 || m.Trials > 10000 || m.Pass < 0 || m.Pass > 1000000 || m.Cost < 0 || m.Cost > 100000 {
+			return bad
+		}
+		for _, a := range definitions(t) {
+			if a.ID == id {
+				return put(t, "meter:"+id, m)
+			}
+		}
+		return bad
 	case "settings":
 		s := Settings{Name: f("brand"), Title: f("title"), Desc: f("desc"), Keywords: f("keywords"), Notice: f("notice"), Popup: f("popup"), Contact: f("contact"), ICP: f("icp"), Logo: f("logo"), Maintenance: f("maintenance") != ""}
 		if s.Name == "" || len([]rune(s.Name)) > 10 || s.Title == "" || len([]rune(s.Title+" - "+s.Name)) > 32 || s.Desc == "" || len([]rune(s.Desc)) > 200 || s.Logo != "" && !strings.HasPrefix(s.Logo, "https://") {

@@ -42,6 +42,7 @@ var adminMenu = []menuItem{
 	{"orders", "订单管理", "", "M5 3h14v18l-4-2-3 2-3-2-4 2z M9 8h6M9 13h6"},
 	{"exceptions", "支付异常", "", "M12 3L2 21h20z M12 9v5 M12 16v2"},
 	{"reports", "账单对账", "", "M3 5h18v14H3z M3 10h18M9 10v9"},
+	{"revenue", "消费与利润", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
 	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
@@ -153,6 +154,8 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 			p.Links = scan[Link](t, "link:")
 		case "orders", "exceptions":
 			orderPage(t, r, &p)
+		case "revenue":
+			revenuePage(t, &p, r.URL.Query().Get("id"))
 		case "finance":
 			p.Finance = read[[]string](t, "finance")
 		case "audit":

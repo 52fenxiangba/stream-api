@@ -11,6 +11,8 @@ import (
 
 type docMap = map[string]any
 
+const paymentHelp = "收费接口只选一种方式，次数包传 X-Use-Pack: 1，试用传 X-Use-Trial: 1，授权传 X-Use-Pass: 1，按量扣费须用主密钥并传 X-Use-Balance: 1 和 X-Max-Fee（单次上限，分）。可用方式见接口详情。"
+
 func apiExports(w http.ResponseWriter, r *http.Request) {
 	var items []API
 	name := ""
@@ -30,7 +32,7 @@ func apiExports(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+strings.TrimPrefix(r.URL.Path, "/")+`"`)
 	if r.URL.Path == "/apis.md" {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		fmt.Fprintf(w, "# %s · 接口文档\n\n%s · 共 %d 项。使用 X-API-Key 鉴权，按次付费须传 X-Use-Pack: 1。响应包含 code、data。\n", name, base, len(items))
+		fmt.Fprintf(w, "# %s · 接口文档\n\n%s · 共 %d 项。使用 X-API-Key 鉴权，"+paymentHelp+"响应包含 code、data。\n", name, base, len(items))
 		for _, a := range items {
 			method := "GET 或 POST JSON"
 			if a.Upload {
@@ -49,7 +51,11 @@ func apiExports(w http.ResponseWriter, r *http.Request) {
 		params := []docMap{}
 		headers := []docMap{}
 		if a.Fee > 0 {
-			params = append(params, docMap{"name": "X-Use-Pack", "in": "header", "required": true, "schema": docMap{"type": "string", "enum": []string{"1"}}})
+			description += " · " + paymentHelp
+			for _, mode := range []string{"Pack", "Trial", "Pass", "Balance"} {
+				params = append(params, docMap{"name": "X-Use-" + mode, "in": "header", "required": false, "schema": docMap{"type": "string", "enum": []string{"1"}}})
+			}
+			params = append(params, docMap{"name": "X-Max-Fee", "in": "header", "description": "仅按量扣费时必填，单位分", "schema": docMap{"type": "integer", "minimum": 1}})
 			headers = append(headers, docMap{"key": "X-Use-Pack", "value": "1"})
 		}
 		if a.Fee > 0 || a.VIP {
