@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	LongTail                                  string `json:",omitempty"`
 	FAQ                                       string `json:",omitempty"`
 	Answer, UseCase                           string `json:",omitempty"`
 	Routing                                   Routing

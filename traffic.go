@@ -1,0 +1,176 @@
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	bolt "go.etcd.io/bbolt"
+	"log"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Traffic struct {
+	Sources, Landings, Robots []RankRow
+	SearchVisits, AIVisits    int
+	Timeline                  []SearchTrend
+}
+type SearchTrend struct {
+	Day                         string
+	Visits, AI, Score, Problems int
+	Scanned                     bool
+}
+type trafficDay struct {
+	SearchTrend
+	Sources, Landings, Robots map[string]int
+}
+
+func searchSource(ref string) string {
+	u, err := url.Parse(ref)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	for domain, name := range map[string]string{"baidu.com": "百度", "bing.com": "必应", "google.com": "谷歌", "google.com.hk": "谷歌", "google.co.jp": "谷歌", "google.co.uk": "谷歌", "so.com": "360", "sogou.com": "搜狗", "duckduckgo.com": "DuckDuckGo", "chatgpt.com": "ChatGPT", "perplexity.ai": "Perplexity"} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return name
+		}
+	}
+	return ""
+}
+func trafficKey(d time.Time) string { return fmt.Sprintf("traffic:%d", d.Unix()/86400%14) }
+func trafficOn(t *bolt.Tx, d time.Time) trafficDay {
+	v := read[trafficDay](t, trafficKey(d))
+	date := d.Format(time.DateOnly)
+	if v.Day != date {
+		v = trafficDay{SearchTrend: SearchTrend{Day: date}, Sources: map[string]int{}, Landings: map[string]int{}, Robots: map[string]int{}}
+	}
+	return v
+}
+func trafficDate() time.Time { d, _ := time.Parse(time.DateOnly, today()); return d }
+func trackPage(r *http.Request, p Page) {
+	if r.Method != "GET" {
+		return
+	}
+	bot := crawler(r.UserAgent())
+	ref := ""
+	if bot == "" {
+		ref = searchSource(r.Referer())
+		if ref == "" {
+			return
+		}
+	}
+	if err := db.Update(func(t *bolt.Tx) error {
+		if bot == "百度" || bot == "必应" || bot == "谷歌" {
+			return spiderVisit(t, p, bot)
+		}
+		d := trafficDate()
+		v := trafficOn(t, d)
+		if bot != "" {
+			v.AI++
+			v.Robots[bot]++
+		} else {
+			v.Visits++
+			v.Sources[ref]++
+			v.Landings[p.Path]++
+		}
+		return put(t, trafficKey(d), v)
+	}); err != nil {
+		log.Print(err)
+	}
+}
+func trafficPanel(t *bolt.Tx, p *Page) {
+	robots, sources, paths := map[string]int{}, map[string]int{}, map[string]int{}
+	now := trafficDate()
+	for i := 0; i < 14; i++ {
+		v := trafficOn(t, now.AddDate(0, 0, -i))
+		p.Timeline = append(p.Timeline, v.SearchTrend)
+		p.SearchVisits += v.Visits
+		p.AIVisits += v.AI
+		for k, n := range v.Robots {
+			robots[k] += n
+		}
+		for k, n := range v.Sources {
+			sources[k] += n
+		}
+		for k, n := range v.Landings {
+			paths[k] += n
+		}
+	}
+	top := func(counts map[string]int) []RankRow {
+		var rows []RankRow
+		for k, n := range counts {
+			rows = append(rows, RankRow{Name: k, Count: n})
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			if rows[i].Count == rows[j].Count {
+				return rows[i].Name < rows[j].Name
+			}
+			return rows[i].Count > rows[j].Count
+		})
+		return rows[:min(12, len(rows))]
+	}
+	p.Sources = top(sources)
+	p.Landings = top(paths)
+	p.Robots = top(robots)
+}
+
+type SEOJob struct{ ID, Label, URL, State string }
+
+func contentJobs(pages []Post, items []API, issues []string) []SEOJob {
+	var jobs []SEOJob
+	add := func(label, link string) {
+		if len(jobs) < 500 {
+			jobs = append(jobs, SEOJob{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(label+link))), Label: label, URL: link})
+		}
+	}
+	seen := map[string]string{}
+	for _, v := range pages {
+		body := strings.ToLower(strings.Join(strings.Fields(v.Body), ""))
+		link := "/admin/posts?edit=" + url.QueryEscape(v.Slug)
+		if first := seen[body]; first != "" {
+			add(v.Title+" 与 "+first+" 正文重复，请合并或重写", link)
+		} else {
+			seen[body] = v.Title
+		}
+		if len([]rune(body)) < 80 || body == strings.ToLower(strings.Join(strings.Fields(v.Summary), "")) {
+			add(v.Title+" 正文较短或重复摘要，请补充步骤和示例", link)
+		}
+	}
+	for _, msg := range issues {
+		add(msg, "/admin/seo")
+	}
+	for _, a := range items {
+		if a.NoIndex || a.closed() || a.Missing {
+			continue
+		}
+		if len([]rune(strings.TrimSpace(a.Desc))) < 8 && a.Answer == "" {
+			add(a.Name+" 接口说明较短，请补充输入与输出", "/admin/seo?q="+url.QueryEscape(a.ID))
+		}
+	}
+	return jobs
+}
+func saveReport(t *bolt.Tx, s SEOReport) error {
+	s.Jobs = contentJobs(published(t, false), list(t), s.Issues)
+	d := trafficDate()
+	v := trafficOn(t, d)
+	v.Scanned = true
+	v.Score = s.Score
+	v.Problems = len(s.Jobs)
+	if err := put(t, trafficKey(d), v); err != nil {
+		return err
+	}
+	return put(t, "seo-report", s)
+}
+func changeJob(t *bolt.Tx, id, state string) error {
+	report := read[SEOReport](t, "seo-report")
+	for i, j := range report.Jobs {
+		if j.ID == id && (state == "处理中" || state == "待复检" || state == "待处理") {
+			report.Jobs[i].State = state
+			return put(t, "seo-report", report)
+		}
+	}
+	return fmt.Errorf("任务已变化，请刷新页面")
+}

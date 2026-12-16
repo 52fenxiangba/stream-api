@@ -47,7 +47,7 @@ var adminMenu = []menuItem{
 	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
 	{"audit", "操作日志", "", "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"},
 	{"posts", "资讯与教程", "", "M4 3h16v18H4z M8 8h8M8 13h6"},
-	{"baidu", "百度推送", "", "M4 12h16M14 6l6 6-6 6"},
+	{"baidu", "搜索推送", "", "M4 12h16M14 6l6 6-6 6"},
 	{"seo", "SEO 管理", "", "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6"},
 	{"adverts", "广告排期", "", "M3 8h6l10-4v16L9 16H3z M9 8v8"},
 	{"spiders", "SEO 数据中心", "", "M3 20h18 M5 17v-5 M12 17V4 M19 17V8"},
@@ -217,7 +217,9 @@ func adminReturn(op string) string {
 		return "/admin/bulk"
 	case "post":
 		return "/admin/posts"
-	case "indexed", "pushconfig":
+	case "seotask":
+		return "/admin/spiders"
+	case "indexed", "pushconfig", "indexnow":
 		return "/admin/baidu"
 	case "moderate":
 		return "/admin/feedback"

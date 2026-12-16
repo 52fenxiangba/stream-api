@@ -18,6 +18,7 @@ import (
 var scanActive atomic.Bool
 
 type SEOReport struct {
+	Jobs                                             []SEOJob
 	CheckedExternal                                  bool
 	At                                               string
 	Pages, Links, External, Score, Broken, Unchecked int
@@ -32,7 +33,7 @@ func runSEOScan(external bool) {
 		return
 	}
 	report := inspectPages(siteMux(), pages, external)
-	if err := db.Update(func(t *bolt.Tx) error { return put(t, "seo-report", report) }); err != nil {
+	if err := db.Update(func(t *bolt.Tx) error { return saveReport(t, report) }); err != nil {
 		log.Print(err)
 	}
 }
@@ -86,6 +87,9 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 		if e != nil {
 			w.WriteHeader(400)
 			return w
+		}
+		if strings.HasPrefix(path, "/share/") {
+			r.Method = "HEAD"
 		}
 		_, pattern := m.Handler(r)
 		// Only render read-only pages and static resources. Never execute API calls or payment callbacks.

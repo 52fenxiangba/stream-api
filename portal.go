@@ -385,7 +385,12 @@ func sendNotices() {
 		}
 	}
 }
-func richText(s string) template.HTML {
+func richText(s string, links ...[]termLink) template.HTML {
+	var terms []termLink
+	if len(links) > 0 {
+		terms = links[0]
+	}
+	used := map[string]bool{}
 	var b, toc strings.Builder
 	sections, blocks := 0, 0
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
@@ -423,8 +428,13 @@ func richText(s string) template.HTML {
 		} else {
 			fmt.Fprintf(&b, "<%s>", tag)
 		}
-		parts := strings.Split(template.HTMLEscapeString(line), "**")
+		parts := strings.Split(line, "**")
 		for i, part := range parts {
+			if tag == "h2" {
+				part = template.HTMLEscapeString(part)
+			} else {
+				part = linkedText(part, terms, used)
+			}
 			if i%2 == 1 && i < len(parts)-1 {
 				b.WriteString("<strong>" + part + "</strong>")
 			} else {

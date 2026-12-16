@@ -87,5 +87,6 @@ func geoDocs(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	trackPage(r, Page{Path: r.URL.Path})
 	fmt.Fprint(w, out.String())
 }

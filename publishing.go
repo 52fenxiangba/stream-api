@@ -18,6 +18,9 @@ import (
 
 type IndexPage struct{ Path, Hash, Sent, Indexed string }
 type SearchAdmin struct {
+	NowOn, NowReady    bool
+	NowPending         int
+	NowHistory         []string
 	PushOn, Configured bool
 	Index              []IndexPage
 	PushHistory        []string
@@ -58,9 +61,15 @@ func indexPages(t *bolt.Tx) []IndexPage {
 }
 func searchAdmin(t *bolt.Tx) SearchAdmin {
 	s := SearchAdmin{PushOn: base != "" && read[string](t, "push-site") == base, Configured: strings.HasPrefix(base, "https://") && env("BAIDU_TOKEN") != "", Index: indexPages(t), PushHistory: read[[]string](t, "push-history")}
+	s.NowOn = base != "" && read[string](t, "indexnow-site") == base
+	s.NowReady = strings.HasPrefix(base, "https://") && indexNowPattern.MatchString(env("INDEXNOW_KEY"))
+	s.NowHistory = read[[]string](t, "now-history")
 	for i := range s.Index {
 		p := &s.Index[i]
 		key := base + p.Path
+		if read[string](t, "now-sent:"+key) != p.Hash {
+			s.NowPending++
+		}
 		sent := read[IndexPage](t, "sent:"+key)
 		if sent.Hash == p.Hash {
 			p.Sent = sent.Sent

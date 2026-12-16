@@ -191,6 +191,7 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Slots = append(p.Slots, a)
 		}
 	case "spiders":
+		trafficPanel(t, p)
 		items := list(t)
 		p.Popular, p.KeywordsTop = popularSearches(t, items)
 		for _, a := range items {

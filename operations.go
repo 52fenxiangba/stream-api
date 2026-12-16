@@ -69,7 +69,7 @@ func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 					p.NoKeywords++
 				}
 			}
-			if needle != "" && !strings.Contains(strings.ToLower(strings.Join([]string{a.Name, a.ID, a.Group, a.SEO, a.Keywords}, " ")), needle) {
+			if needle != "" && !strings.Contains(strings.ToLower(strings.Join([]string{a.Name, a.ID, a.Group, a.SEO, a.Keywords, a.LongTail}, " ")), needle) {
 				continue
 			}
 			switch p.SEOFilter {
@@ -154,6 +154,20 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 			}
 			if len([]rune(f("answertext"))) > 240 || len([]rune(f("usecase"))) > 240 {
 				return fmt.Errorf("简答和应用场景各限 240 字")
+			}
+			if r.PostForm.Has("longtail") {
+				var words []string
+				for _, word := range strings.Split(f("longtail"), "\n") {
+					word = strings.TrimSpace(word)
+					if word == "" || slices.Contains(words, word) {
+						continue
+					}
+					if len(words) >= 12 || len([]rune(word)) < 2 || len([]rune(word)) > 48 {
+						return fmt.Errorf("长尾词每行 2 至 48 字，最多 12 条")
+					}
+					words = append(words, word)
+				}
+				items[i].LongTail = strings.Join(words, "\n")
 			}
 			if r.PostForm.Has("faq") {
 				if _, err := parseFAQ(f("faq")); err != nil {
@@ -245,6 +259,12 @@ func maintenanceLoop() {
 			if e := snapshot("backups", true); e != nil {
 				log.Print(e)
 			}
+		}
+		if _, _, e := mapSnapshot(); e != nil {
+			log.Print(e)
+		}
+		if e := pushNow(); e != nil {
+			log.Print(e)
 		}
 		if e := pushPages(); e != nil {
 			log.Print(e)

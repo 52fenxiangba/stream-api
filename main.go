@@ -160,10 +160,8 @@ func page(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r)
 		return
 	}
-	if bot := crawler(r.UserAgent()); r.Method == "GET" && bot != "" && (p.Path == "/" || p.Path == "/posts" && len(p.Articles) > 0 || p.Item.ID != "" && !p.Item.NoIndex || p.Article.Slug != "" || p.Category != "" || p.Lesson.ID != "" || p.Path == "/ranking" || p.Path == "/guide" || p.Path == "/status") {
-		if err := db.Update(func(t *bolt.Tx) error { return spiderVisit(t, p, bot) }); err != nil {
-			log.Print(err)
-		}
+	if p.Path == "/" || p.Path == "/posts" && len(p.Articles) > 0 || p.Item.ID != "" && !p.Item.NoIndex || p.Article.Slug != "" || p.Category != "" || p.Lesson.ID != "" || p.Path == "/ranking" || p.Path == "/guide" || p.Path == "/status" {
+		trackPage(r, p)
 	}
 	if e := tpl.ExecuteTemplate(w, "index.html", p); e != nil {
 		log.Print(e)
@@ -242,6 +240,9 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /read/{slug}", geoDocs)
 	m.HandleFunc("GET /robots.txt", robots)
 	m.HandleFunc("GET /sitemap.xml", sitemap)
+	m.HandleFunc("GET /{part}", sitemap)
+	m.HandleFunc("GET /indexnow-key.txt", indexKey)
+	m.HandleFunc("GET /share/{id}", shareCard)
 	m.HandleFunc("GET /{$}", page)
 	m.HandleFunc("GET /directory", directoryCards)
 

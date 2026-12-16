@@ -20,7 +20,7 @@ func TestSEOContent(t *testing.T) {
 		return w
 	}
 	var group string
-	post := url.Values{"id": {"first"}, "kind": {"教程"}, "title": {"定时教程"}, "summary": {"测试摘要"}, "body": {"步骤"}, "apiid": {"rms"}, "live": {"1"}, "publishat": {"2099-01-01T08:00"}}
+	post := url.Values{"id": {"first"}, "kind": {"教程"}, "title": {"定时教程"}, "summary": {"测试摘要"}, "body": {"步骤：如何计算均方根？"}, "apiid": {"rms"}, "live": {"1"}, "publishat": {"2099-01-01T08:00"}}
 	admin := User{Admin: true, Name: "admin"}
 	if err := db.Update(func(tx *bolt.Tx) error {
 		for _, a := range definitions(tx) {
@@ -28,10 +28,10 @@ func TestSEOContent(t *testing.T) {
 				group = a.Group
 			}
 		}
-		if e := configOps(tx, form16(url.Values{"id": {"rms"}, "seo": {"测试标题"}, "seodesc": {"独立描述"}, "keywords": {"关键词"}}), "seo"); e != nil {
+		if e := configOps(tx, form16(url.Values{"id": {"rms"}, "seo": {"测试标题"}, "seodesc": {"独立描述"}, "keywords": {"关键词"}, "longtail": {"如何计算均方根"}}), "seo"); e != nil {
 			return e
 		}
-		if e := saveGroup(tx, form16(url.Values{"id": {group}, "group": {group}, "rank": {"1"}, "seo": {"专题标题"}, "seodesc": {"专题详情"}, "keywords": {"专题关键词"}}), "group"); e != nil {
+		if e := saveGroup(tx, form16(url.Values{"id": {group}, "group": {group}, "rank": {"1"}, "seo": {"专题标题"}, "seodesc": {"专题详情"}, "keywords": {"专题关键词"}, "topicbody": {"## 专题入门"}}), "group"); e != nil {
 			return e
 		}
 		return growthAction(tx, admin, form16(post), "post")
@@ -48,7 +48,7 @@ func TestSEOContent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for path, markers := range map[string][]string{"/docs/rms": {"测试标题", "独立描述", "关键词", "BreadcrumbList", "定时教程"}, categoryURL(group): {"专题标题", "专题详情", "专题关键词"}, "/read/first": {"步骤", "/posts/first"}, "/llms.txt": {"/read/first"}, "/posts/first": {"TechArticle", "/docs/rms", "dateModified", "/read/first"}, "/guide": {"定时教程"}, "/sitemap.xml": {"/posts/first"}} {
+	for path, markers := range map[string][]string{"/docs/rms": {"测试标题", "独立描述", "关键词", "如何计算均方根", "og:image", "BreadcrumbList", "定时教程"}, categoryURL(group): {"专题标题", "专题详情", "专题关键词", "专题入门"}, "/read/first": {"步骤", "/posts/first"}, "/llms.txt": {"/read/first"}, "/posts/first": {"TechArticle", "inline-doc", "/docs/rms", "dateModified", "/read/first"}, "/guide": {"定时教程"}, "/sitemap.xml": {"/posts/first"}} {
 		w := get(path, "")
 		for _, v := range markers {
 			if w.Code != 200 || !strings.Contains(w.Body.String(), v) {

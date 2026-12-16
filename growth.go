@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "2.7.0"
+const releaseVersion = "2.8.0"
 
 type Perks struct {
 	Name                      string
@@ -304,6 +304,10 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 			return fmt.Errorf("短址已存在或文章已修改，请重新打开编辑页")
 		}
 		return put(t, "post:"+id, a)
+	case "seotask":
+		return changeJob(t, id, f("state"))
+	case "indexnow":
+		return put(t, "indexnow-site", map[bool]string{true: base}[f("on") != ""])
 	case "pushconfig":
 		return put(t, "push-site", map[bool]string{true: base}[f("on") != ""])
 	case "indexed":

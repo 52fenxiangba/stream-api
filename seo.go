@@ -13,6 +13,9 @@ type Crumb struct {
 	URL      string `json:"item"`
 }
 type SearchData struct {
+	TopicBody string
+	LinkTerms []termLink
+	Traffic
 	GeoCount, GeoCustom                 int
 	MetaKeywords                        string
 	Trail                               []Crumb
@@ -25,6 +28,11 @@ type SearchData struct {
 
 func crawler(ua string) string {
 	ua = strings.ToLower(ua)
+	for _, name := range []string{"OAI-SearchBot", "ChatGPT-User", "GPTBot", "Claude-SearchBot", "ClaudeBot", "PerplexityBot", "Bytespider", "Amazonbot"} {
+		if strings.Contains(ua, strings.ToLower(name)) {
+			return name
+		}
+	}
 	switch {
 	case strings.Contains(ua, "baiduspider"):
 		return "百度"
@@ -48,6 +56,7 @@ func searchDetails(t *bolt.Tx, p *Page) {
 	switch {
 	case p.Category != "":
 		g := read[CategoryConfig](t, "group:"+p.Category)
+		p.TopicBody = g.Body
 		p.Title = cmp.Or(g.SEO, p.Title)
 		p.Desc = cmp.Or(g.SEODesc, p.Desc)
 		p.MetaKeywords = cmp.Or(g.Keywords, p.MetaKeywords)
@@ -55,9 +64,13 @@ func searchDetails(t *bolt.Tx, p *Page) {
 		add("开发文档", "/guide")
 	case id != "":
 		p.Desc = cmp.Or(p.Item.SEODesc, p.Desc)
+		if p.Item.LongTail != "" {
+			p.MetaKeywords = strings.Trim(p.MetaKeywords+","+strings.ReplaceAll(p.Item.LongTail, "\n", ","), ",")
+		}
 		add(p.Item.Group, categoryURL(p.Item.Group))
 	case p.Article.Slug != "":
 		add("资讯与教程", "/posts")
+		p.LinkTerms = articleTerms(p.Items, p.Article)
 		id = p.Article.APIID
 		for _, a := range p.Items {
 			if !a.NoIndex && (a.ID == id || id == "" && strings.Contains(p.Article.Title+p.Article.Summary, a.Name)) {

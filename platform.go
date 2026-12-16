@@ -15,6 +15,7 @@ import (
 )
 
 type CategoryConfig struct {
+	Body                   string `json:",omitempty"`
 	SEO, Keywords, SEODesc string `json:",omitempty"`
 	Name, Icon             string
 	Rank, Count            int
@@ -153,7 +154,10 @@ func saveGroup(t *bolt.Tx, r *http.Request, op string) error {
 			return e
 		}
 	}
-	g := CategoryConfig{Name: name, Icon: icon, Rank: rank, SEO: strings.TrimSpace(f("seo")), Keywords: strings.TrimSpace(f("keywords")), SEODesc: strings.TrimSpace(f("seodesc"))}
+	g := CategoryConfig{Body: strings.TrimSpace(f("topicbody")), Name: name, Icon: icon, Rank: rank, SEO: strings.TrimSpace(f("seo")), Keywords: strings.TrimSpace(f("keywords")), SEODesc: strings.TrimSpace(f("seodesc"))}
+	if len([]rune(g.Body)) > 8000 {
+		return fmt.Errorf("专题正文最多 8000 字")
+	}
 	if len([]rune(g.SEO)) > 60 || len([]rune(g.Keywords)) > 120 || len([]rune(g.SEODesc)) > 200 {
 		return fmt.Errorf("请缩短分类 SEO 标题、关键词或描述")
 	}

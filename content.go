@@ -92,7 +92,7 @@ func (a API) ExampleJSON() string {
 }
 func (a API) Completeness() int {
 	n := 0
-	for _, v := range []string{a.SEO, a.SEODesc, a.Keywords, a.Answer, a.UseCase, a.FAQ, a.Desc, a.Field, a.Sample, a.ExampleJSON()} {
+	for _, v := range []string{a.SEO, a.SEODesc, a.Keywords + a.LongTail, a.Answer, a.UseCase, a.FAQ, a.Desc, a.Field, a.Sample, a.ExampleJSON()} {
 		if strings.TrimSpace(v) != "" {
 			n++
 		}
