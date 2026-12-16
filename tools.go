@@ -84,7 +84,7 @@ var extra = []API{
 	{ID: "xml", Group: "开发工具", Name: "XML 格式化", Icon: "XM", Sample: "<root><id>1</id></root>", Desc: "按层级缩进的 XML。", Field: "XML → 按层级缩进的 XML"},
 	{ID: "password", Group: "开发工具", Name: "随机密码", Icon: "PA", Sample: "20", Desc: "安全随机字符，请勿在公共设备使用。", Field: "长度 16–128 → 安全随机字符，请勿在公共设备使用"},
 	{ID: "cron", Group: "开发工具", Name: "Cron 预览", Icon: "CR", Sample: "0 9 * * 1-5", Desc: "北京时间下次五个执行时刻。", Field: "五段式表达式 → 北京时间下次五个执行时刻"},
-	{Options: Options{LongTail: "北京时间转 Unix 秒数", Answer: "按北京时间解析日期和时间，返回 Unix 时间戳，单位为秒。", UseCase: "适合对齐日志事件。上游若使用毫秒，请统一单位再比较。", FAQ: "为什么输入日期后解析失败？|请同时提供日期、小时、分钟和秒，例如 2026-01-01 00:00:00。"}, ID: "unix", Group: "开发工具", Name: "日期转时间戳", Icon: "UN", Sample: "2026-01-01 00:00:00", Desc: "Unix 秒数。", Field: "北京时间 YYYY-MM-DD HH:mm:ss → Unix 秒数"},
+	{Options: Options{LongTail: "北京时间转 Unix 秒数", Answer: "按北京时间解析日期和时间，返回 Unix 时间戳，单位为秒。", UseCase: "适合对齐日志事件。上游若使用毫秒，请统一单位再比较。", FAQ: "为什么输入日期后解析失败？|请同时提供日期、小时、分钟和秒，例如 2026-01-01 00:00:00。\n如何把返回值用于 JavaScript 的 Date？|接口返回秒数，传给 new Date 前请乘以 1000，换算为毫秒。"}, ID: "unix", Group: "开发工具", Name: "日期转时间戳", Icon: "UN", Sample: "2026-01-01 00:00:00", Desc: "Unix 秒数。", Field: "北京时间 YYYY-MM-DD HH:mm:ss → Unix 秒数"},
 	{ID: "release", Group: "数据内容", Name: "GitHub 最新发布", Icon: "RE", Sample: "cli/cli", Desc: "最近正式发布的版本、链接和日期。", Field: "作者/仓库名 → 最近正式发布的版本、链接和日期"},
 	{ID: "quote", Group: "数据内容", Name: "每日一句", Icon: "QU", Sample: "", Desc: "每日轮换的短句。", Field: "无需参数 → 每日轮换的短句"},
 	{ID: "history", Group: "数据内容", Name: "历史上的今天", Icon: "HI", Sample: "12-15", Desc: "历史事件列表。备用数据由 Muffinlabs 整理自 Wikipedia，提取年份和文字，遵循 CC BY-SA 3.0。", Field: "月-日 → 历史事件列表"},

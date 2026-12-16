@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.4.0"
+const releaseVersion = "3.5.0"
 
 type Perks struct {
 	Name                      string
@@ -320,6 +320,10 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 			}
 		}
 		return put(t, "post:"+id, a)
+	case "seo-fill":
+		return fillMetadata(t, r.PostForm["target"])
+	case "seo-daily":
+		return put(t, "seo-daily", f("on") == "1")
 	case "seotask":
 		return changeJob(t, id, f("state"))
 	case "indexnow":
@@ -333,7 +337,15 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 				if f("on") != "" {
 					v = stamp()
 				}
-				return put(t, "indexed:"+base+id, v)
+				key := "indexed:"
+				switch f("engine") {
+				case "bing":
+					key = "bing-indexed:"
+				case "", "baidu":
+				default:
+					return bad
+				}
+				return put(t, key+base+id, v)
 			}
 		}
 	}

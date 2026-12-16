@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-type IndexPage struct{ Path, Hash, Sent, Indexed string }
+type IndexPage struct{ Path, Hash, Sent, Indexed, BingIndexed string }
 type SearchAdmin struct {
 	NowOn, NowReady    bool
 	NowPending         int
@@ -84,6 +84,7 @@ func searchAdmin(t *bolt.Tx) SearchAdmin {
 		if sent.Hash == p.Hash {
 			p.Sent = sent.Sent
 		}
+		p.BingIndexed = read[string](t, "bing-indexed:"+key)
 		p.Indexed = read[string](t, "indexed:"+key)
 	}
 	return s

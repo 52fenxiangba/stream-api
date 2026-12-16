@@ -225,13 +225,13 @@ func adminReturn(op string) string {
 		return "/admin/ai"
 	case "post", "drafts":
 		return "/admin/posts"
-	case "seotask":
+	case "seotask", "seo-daily":
 		return "/admin/spiders"
 	case "indexed", "pushconfig", "indexnow":
 		return "/admin/baidu"
 	case "moderate":
 		return "/admin/feedback"
-	case "seo":
+	case "seo", "seo-fill":
 		return "/admin/seo"
 	case "probes":
 		return "/admin/health"

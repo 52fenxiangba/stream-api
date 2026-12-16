@@ -105,7 +105,7 @@ func enqueueAI(t *bolt.Tx, r *http.Request, jobs []AIJob) error {
 	if !c.Ready() {
 		return fmt.Errorf("请先配置 AI 服务和每日调用上限")
 	}
-	if len(ids) < 1 || len(ids) > 20 || kind != "教程" && kind != "SEO" {
+	if len(ids) < 1 || len(ids) > 20 || kind != "教程" && kind != "SEO" && kind != "补缺" {
 		return fmt.Errorf("请选择生成类型及 1 至 20 个接口")
 	}
 	if due == "" {
@@ -121,6 +121,9 @@ func enqueueAI(t *bolt.Tx, r *http.Request, jobs []AIJob) error {
 		a, ok := aiAPI(t, id)
 		if !ok {
 			return fmt.Errorf("仅支持公开可用的接口")
+		}
+		if kind == "补缺" && seoCopy(a).valid(kind) {
+			return fmt.Errorf("%s 文案已完整", id)
 		}
 		for _, j := range jobs {
 			if j.APIID == id && j.Kind == kind && (j.State == "排队中" || j.State == "生成中" || j.State == "待审核") {
@@ -167,7 +170,7 @@ func aiAction(t *bolt.Tx, r *http.Request, op string) error {
 			if !ok || sourceHash(a) != j.Source || !v.After.valid(j.Kind) {
 				return bad
 			}
-			if j.Kind == "SEO" {
+			if j.Kind == "SEO" || j.Kind == "补缺" {
 				if seoCopy(a) != v.Before {
 					return bad
 				}
@@ -247,6 +250,12 @@ func processAI(c AIConfig) error {
 		result.Before = postCopy(tutorialDraft(item))
 	}
 	result.After = generateCopy(c, item, &job)
+	if job.Kind == "补缺" && job.Issue == "" {
+		result.After = fillCopy(result.Before, result.After)
+		if result.After == result.Before || !result.After.valid(job.Kind) {
+			job.Issue = "无可补充内容或合并后格式无效"
+		}
+	}
 	return db.Update(func(t *bolt.Tx) error {
 		jobs := read[[]AIJob](t, "ai-jobs")
 		for i, j := range jobs {

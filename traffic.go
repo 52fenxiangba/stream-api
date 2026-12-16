@@ -13,9 +13,12 @@ import (
 )
 
 type Traffic struct {
-	Sources, Landings, Robots []RankRow
-	SearchVisits, AIVisits    int
-	Timeline                  []SearchTrend
+	CrawlPaths                                                     []RankRow
+	DailySEO                                                       bool
+	BaiduVerified, BingVerified, TailCount, TailPercent, ThinCount int
+	Sources, Landings, Robots                                      []RankRow
+	SearchVisits, AIVisits                                         int
+	Timeline                                                       []SearchTrend
 }
 type SearchTrend struct {
 	Day                         string
@@ -23,6 +26,7 @@ type SearchTrend struct {
 	Scanned                     bool
 }
 type trafficDay struct {
+	Crawled map[string]int
 	SearchTrend
 	Sources, Landings, Robots map[string]int
 }
@@ -63,12 +67,22 @@ func trackPage(r *http.Request, p Page) {
 		}
 	}
 	if err := db.Update(func(t *bolt.Tx) error {
-		if bot == "百度" || bot == "必应" || bot == "谷歌" {
-			return spiderVisit(t, p, bot)
-		}
 		d := trafficDate()
 		v := trafficOn(t, d)
-		if bot != "" {
+		if bot == "百度" || bot == "必应" || bot == "谷歌" {
+			if err := spiderVisit(t, p, bot); err != nil {
+				return err
+			}
+			path, _, _ := strings.Cut(p.Path, "?")
+			key := bot + " · " + path
+			if v.Crawled == nil {
+				v.Crawled = map[string]int{}
+			}
+			if len(path) > 256 || len(v.Crawled) >= 500 && v.Crawled[key] == 0 {
+				return nil
+			}
+			v.Crawled[key]++
+		} else if bot != "" {
 			v.AI++
 			v.Robots[bot]++
 		} else {
@@ -82,6 +96,7 @@ func trackPage(r *http.Request, p Page) {
 	}
 }
 func trafficPanel(t *bolt.Tx, p *Page) {
+	crawls := map[string]int{}
 	robots, sources, paths := map[string]int{}, map[string]int{}, map[string]int{}
 	now := trafficDate()
 	for i := 0; i < 14; i++ {
@@ -89,6 +104,9 @@ func trafficPanel(t *bolt.Tx, p *Page) {
 		p.Timeline = append(p.Timeline, v.SearchTrend)
 		p.SearchVisits += v.Visits
 		p.AIVisits += v.AI
+		for k, n := range v.Crawled {
+			crawls[k] += n
+		}
 		for k, n := range v.Robots {
 			robots[k] += n
 		}
@@ -112,6 +130,7 @@ func trafficPanel(t *bolt.Tx, p *Page) {
 		})
 		return rows[:min(12, len(rows))]
 	}
+	p.CrawlPaths = top(crawls)
 	p.Sources = top(sources)
 	p.Landings = top(paths)
 	p.Robots = top(robots)
@@ -143,13 +162,20 @@ func contentJobs(pages []Post, items []API, issues []string) []SEOJob {
 	for _, msg := range issues {
 		add(msg, "/admin/seo")
 	}
+	thin := 0
 	for _, a := range items {
 		if a.NoIndex || a.closed() || a.Missing {
 			continue
 		}
+		if a.Completeness() < 60 {
+			thin++
+		}
 		if len([]rune(strings.TrimSpace(a.Desc))) < 8 && a.Answer == "" {
 			add(a.Name+" 接口说明较短，请补充输入与输出", "/admin/seo?q="+url.QueryEscape(a.ID))
 		}
+	}
+	if thin > 0 {
+		add(fmt.Sprintf("%d 个接口完整度不足 60 分，请补齐示例、简答或问答", thin), "/admin/seo?filter=thin")
 	}
 	return jobs
 }

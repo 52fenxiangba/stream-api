@@ -25,7 +25,8 @@ type SEOReport struct {
 	Issues                                           []string
 }
 
-func runSEOScan(external bool) {
+func runSEOScan(external bool) { scanAndSave(external, false) }
+func scanAndSave(external, daily bool) {
 	defer scanActive.Store(false)
 	var pages []IndexPage
 	if err := db.View(func(t *bolt.Tx) error { pages = indexPages(t); return nil }); err != nil {
@@ -33,7 +34,14 @@ func runSEOScan(external bool) {
 		return
 	}
 	report := inspectPages(siteMux(), pages, external)
-	if err := db.Update(func(t *bolt.Tx) error { return saveReport(t, report) }); err != nil {
+	if err := db.Update(func(t *bolt.Tx) error {
+		if daily {
+			if err := dailyResult(t, report); err != nil {
+				return err
+			}
+		}
+		return saveReport(t, report)
+	}); err != nil {
 		log.Print(err)
 	}
 }

@@ -194,9 +194,16 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 		items := list(t)
 		p.Popular, p.KeywordsTop = popularSearches(t, items)
 		trafficPanel(t, p)
+		p.DailySEO = read[bool](t, "seo-daily")
 		for _, a := range items {
 			if !a.closed() && !missing(a) && !a.NoIndex {
 				p.GeoCount++
+				if a.LongTail != "" {
+					p.TailCount++
+				}
+				if a.Completeness() < 60 {
+					p.ThinCount++
+				}
 				p.MeanQuality += a.Completeness()
 				if a.FAQ != "" {
 					p.WithFAQ++
@@ -209,11 +216,18 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 				}
 			}
 		}
+		p.TailPercent = p.TailCount * 100 / max(1, p.GeoCount)
 		p.MeanQuality /= max(1, p.GeoCount)
 		p.Scanning = scanActive.Load()
 		p.Report = read[SEOReport](t, "seo-report")
 		for _, v := range searchAdmin(t).Index {
 			p.IndexedPaths++
+			if v.Indexed != "" {
+				p.BaiduVerified++
+			}
+			if v.BingIndexed != "" {
+				p.BingVerified++
+			}
 			if v.Sent == "" {
 				p.PendingPush++
 			}

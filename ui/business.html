@@ -30,6 +30,13 @@
 <form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}"><label>驳回原因<input name="reason" required maxlength="160"></label>{{template "captcha" $}}<button name="op" value="deny-refund">驳回并通知</button></form>{{end}}{{if .CanResolve}}<details><summary>人工复核退款</summary><p>仅在商户账单明确给出最终结果后操作。处理中或超时请继续等待。结案不可撤销，不会再向渠道发起退款。</p><form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}"><label>商户最终状态<select name="decision" required><option value="">请选择</option><option value="已退款">已全额退款</option><option value="退款失败已解冻">确认失败，解冻本金和赠金</option></select></label><label>账单凭证编号及核对说明<input name="proof" minlength="6" maxlength="100" required></label><label>再次输入订单号<input name="confirm" required></label><label>管理员密码<input type="password" name="pass" autocomplete="current-password" required></label>{{template "captcha" $}}<button name="op" value="resolve-refund">确认结案</button></form></details>{{end}}</article>{{else}}<article><h2>暂无异常订单</h2></article>{{end}}
 {{if .Prev}}<a href="?page={{.Prev}}">上一页</a>{{end}}{{if .Next}}<a href="?page={{.Next}}">下一页</a>{{end}}
 {{else if eq .Tab "spiders"}}
+<article><h2>SEO 与 GEO 运营看板</h2>
+<p>最近体检 {{if .Report.At}}{{.Report.Score}} 分 · {{.Report.Broken}} 条死链{{else}}尚未运行{{end}}　文档平均完整度 {{.MeanQuality}} 分</p>
+<p><a href="/admin/baidu">人工核实收录</a> · 百度 {{.BaiduVerified}} 页 · 必应 {{.BingVerified}} 页 · 公开 {{.IndexedPaths}} 页</p>
+<p><a href="/admin/seo?filter=tail">长尾词覆盖率</a> {{.TailPercent}}%（{{.TailCount}} / {{.GeoCount}} 个公开接口）</p><progress aria-label="长尾词覆盖率" max="100" value="{{.TailPercent}}"></progress>
+<p><a href="/admin/seo?filter=thin">完整度低于 60 分的接口有 {{.ThinCount}} 个</a> · <a href="/admin/seo">批量补齐标题与描述</a> · <a href="/admin/ai">AI 补缺</a></p>
+<form method="post" action="/action"><label><input type="checkbox" name="on" value="1" {{if .DailySEO}}checked{{end}}>每天北京时间 03:00 后自动体检一次（仅站内）</label><small>发现死链、分数低于 80 或较上次下降时通知管理员。</small>{{template "captcha" .}}<button name="op" value="seo-daily">保存体检设置</button></form></article>
+<article><h2>搜索蜘蛛路径 · 近 14 天前 12 名</h2><p>按 User-Agent 识别，未核验身份。每天最多统计 500 个引擎与路径组合，忽略查询参数。</p>{{range .CrawlPaths}}<p>{{.Name}}　{{.Count}} 次</p>{{else}}<p>暂无路径记录</p>{{end}}</article>
 <article><h2>近 14 天搜索来源 · {{.SearchVisits}} 次</h2><p>根据来源域名统计，仅记录来源名称和站内落地路径。</p>{{range .Sources}}<p>{{.Name}}　{{.Count}} 次</p>{{else}}<p>暂无可识别来源</p>{{end}}
 <details><summary>落地页前 12 名</summary>{{range .Landings}}<p><a href="{{.Name}}">{{.Name}}</a>　{{.Count}} 次</p>{{end}}</details></article>
 <article><h2>AI 访问 · {{.AIVisits}} 次</h2><p>依据 User-Agent 识别，包含搜索、用户触发与训练爬虫，未验证身份。访问次数不能反映引用次数。</p>{{range .Robots}}<p>{{.Name}}　{{.Count}} 次</p>{{else}}<p>暂无记录</p>{{end}}</article>

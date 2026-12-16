@@ -17,7 +17,7 @@ func TestContentCenter(t *testing.T) {
 	save := func(s string) error {
 		return db.Update(func(tx *bolt.Tx) error { return configOps(tx, form16(url.Values{"id": {"length"}, "faq": {s}}), "seo") })
 	}
-	if save("缺少答案") == nil || save(strings.Repeat("q|a\n", 7)) == nil || save("怎么计算？|<script>计数</script>") != nil {
+	if save("缺少答案") == nil || save(strings.Repeat("q|a\n", 13)) == nil || save("怎么计算？|<script>计数</script>") != nil {
 		t.Fatal("FAQ")
 	}
 	m := siteMux()

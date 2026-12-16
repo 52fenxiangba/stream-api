@@ -73,6 +73,14 @@ func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 				continue
 			}
 			switch p.SEOFilter {
+			case "thin":
+				if a.NoIndex || a.Completeness() >= 60 {
+					continue
+				}
+			case "tail":
+				if a.NoIndex || a.LongTail != "" {
+					continue
+				}
 			case "excluded":
 				if !a.NoIndex {
 					continue
@@ -189,7 +197,7 @@ func editSEO(a *API, r *http.Request) error {
 		if _, err := parseFAQ(f("faq")); err != nil {
 			return err
 		}
-		if len(f("faq")) > 12000 {
+		if len(f("faq")) > 24000 {
 			return fmt.Errorf("常见问题过长")
 		}
 		a.FAQ = strings.TrimSpace(f("faq"))
@@ -282,6 +290,7 @@ func maintenanceLoop() {
 		if e := db.Update(func(t *bolt.Tx) error { return expiryNotices(t, time.Now()) }); e != nil {
 			log.Print(e)
 		}
+		scheduleSEO()
 		if e := probeOnce(); e != nil {
 			log.Print(e)
 		}

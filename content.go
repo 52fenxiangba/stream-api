@@ -22,8 +22,8 @@ func parseFAQ(raw string) ([]FAQEntry, error) {
 		}
 		q, a, _ := strings.Cut(line, "|")
 		q, a = strings.TrimSpace(q), strings.TrimSpace(a)
-		if q == "" || a == "" || len([]rune(q)) > 80 || len([]rune(a)) > 400 || len(entries) >= 6 {
-			return nil, fmt.Errorf("每行填写问题|答案，最多 6 条，问题限 80 字，答案限 400 字")
+		if q == "" || a == "" || len([]rune(q)) > 80 || len([]rune(a)) > 400 || len(entries) >= 12 {
+			return nil, fmt.Errorf("每行填写问题|答案，最多 12 条，问题限 80 字，答案限 400 字")
 		}
 		entries = append(entries, FAQEntry{q, a})
 	}

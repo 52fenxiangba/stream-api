@@ -74,7 +74,7 @@ func searchDetails(t *bolt.Tx, p *Page) {
 		p.LinkTerms = articleTerms(p.Items, p.Article)
 		id = p.Article.APIID
 		for _, a := range p.Items {
-			if !a.NoIndex && (a.ID == id || id == "" && strings.Contains(p.Article.Title+p.Article.Summary, a.Name)) {
+			if !a.NoIndex && (a.ID == id || id == "" && mentionsAPI(p.Article, a)) {
 				p.LinkedAPI = a
 				id = a.ID
 				break
@@ -94,7 +94,7 @@ func searchDetails(t *bolt.Tx, p *Page) {
 		if v.Slug == p.Article.Slug {
 			continue
 		}
-		if p.Path == "/guide" && v.Kind == "教程" || id != "" && (v.APIID == id || v.APIID == "" && p.Item.Name != "" && strings.Contains(v.Title+v.Summary, p.Item.Name)) {
+		if p.Path == "/guide" && v.Kind == "教程" || id != "" && (v.APIID == id || v.APIID == "" && p.Item.ID != "" && mentionsAPI(v, p.Item)) {
 			p.ReadNext = append(p.ReadNext, v)
 		} else if v.Kind == p.Article.Kind && len(similar) < 4 {
 			similar = append(similar, v)
