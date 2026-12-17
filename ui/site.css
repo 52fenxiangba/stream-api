@@ -505,3 +505,6 @@ body[data-theme=violet][data-tone=dark]{--bg:#100f20;--panel:#1c1931;--text:#fbf
 .earning-row progress{flex:1;min-width:45px;width:0;accent-color:var(--accent)}
 .creator-summary{margin-bottom:22px}.creator-summary a{color:var(--accent)}
 @media(max-width:600px){.earning-row{font-size:14px;gap:8px}.creator-summary .earning-row>:first-child{flex-basis:100%}}
+
+.hero h1{overflow-wrap:anywhere;text-wrap:balance}
+@media(max-width:680px){.fresh-lessons{content-visibility:auto;contain-intrinsic-size:auto 210px}}

@@ -18,11 +18,11 @@ import (
 var scanActive atomic.Bool
 
 type SEOReport struct {
-	Jobs                                             []SEOJob
-	CheckedExternal                                  bool
-	At                                               string
-	Pages, Links, External, Score, Broken, Unchecked int
-	Issues                                           []string
+	Jobs                                                            []SEOJob
+	CheckedExternal                                                 bool
+	At                                                              string
+	Pages, Links, External, Score, Broken, InvalidImages, Unchecked int
+	Issues                                                          []string
 }
 
 func runSEOScan(external bool) { scanAndSave(external, false) }
@@ -68,6 +68,7 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 	origin, _ := url.Parse(base)
 	links := map[string]string{}
 	seen := map[string]string{}
+	images := map[string]string{}
 	checked := map[string]bool{}
 	failures := 0
 	issue := func(msg string) {
@@ -175,6 +176,9 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 				} else if u.Scheme == "" {
 					target = "https:" + target
 				}
+				if tok.Data == "img" {
+					images[target] = p.Path
+				}
 				if links[target] == "" {
 					links[target] = p.Path
 				}
@@ -190,12 +194,19 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 		return nil
 	}}
 	for target, from := range links {
-		if checked[target] {
+		isImage := images[target] != ""
+		if isImage {
+			from = images[target]
+		}
+		if checked[target] && !isImage {
 			continue
 		}
+		mime := ""
 		code := 0
 		if strings.HasPrefix(target, "/") {
-			code = render(target).Code
+			w := render(target)
+			code = w.Code
+			mime = w.Header().Get("Content-Type")
 		} else {
 			s.External++
 			if !external {
@@ -203,10 +214,16 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 			}
 			if res, e := client.Head(target); e == nil {
 				code = res.StatusCode
+				mime = res.Header.Get("Content-Type")
 				res.Body.Close()
 			}
 		}
-		if code == 404 || code == 410 {
+		mime = strings.ToLower(strings.TrimSpace(strings.SplitN(mime, ";", 2)[0]))
+		if isImage && (code == 404 || code == 410 || code >= 200 && code < 300 && mime != "" && !strings.HasPrefix(mime, "image/") && mime != "application/octet-stream") {
+			s.InvalidImages++
+			s.Broken++
+			issue(fmt.Sprintf("%s → %s 图片失效（%d %s），请更换图片地址", from, target, code, mime))
+		} else if code == 404 || code == 410 {
 			s.Broken++
 			issue(fmt.Sprintf("%s → %s 返回 %d，请更新或移除链接", from, target, code))
 		} else if code < 200 || code >= 400 {

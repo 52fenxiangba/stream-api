@@ -112,6 +112,7 @@ if(frame){
   const body=frame.contentDocument?.body
   if(!body?.querySelector('.hero'))return
   const theme=fields.theme.value
+  body.querySelector(".hero h1").textContent=fields.heroTitle.value.trim()||"查找接口，在线调试"
   body.dataset.theme=theme
   const choice=body.querySelector('#dock-choice')
   if(choice){choice.href='/'+fields.shortcut.value;choice.querySelector('span').textContent=fields.shortcut.selectedOptions[0].textContent}

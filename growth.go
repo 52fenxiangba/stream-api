@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "4.0.0"
+const releaseVersion = "4.1.0"
 
 type Perks struct {
 	Name                      string
@@ -46,6 +46,7 @@ func channelPolicy(t *bolt.Tx, c string) ChannelPolicy {
 }
 
 type Post struct {
+	ManualLinks                                         bool   `json:",omitempty"`
 	PublishAt, APIID                                    string `json:",omitempty"`
 	Slug, Kind, Title, Summary, Body, Updated, Revision string
 	Live                                                bool
@@ -56,6 +57,7 @@ type RankRow struct {
 	Score    float64
 }
 type Growth struct {
+	SEOManagement
 	DeveloperOps
 	MemberCenter
 	ContentOps
@@ -311,7 +313,7 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 	case "drafts":
 		return makeDrafts(t, r)
 	case "post":
-		a := Post{Slug: id, Kind: f("kind"), Title: f("title"), Summary: f("summary"), Body: f("body"), Updated: stamp(), Revision: uuid(), Live: f("live") != "", APIID: f("apiid"), PublishAt: f("publishat")}
+		a := Post{ManualLinks: f("manualLinks") == "1", Slug: id, Kind: f("kind"), Title: f("title"), Summary: f("summary"), Body: f("body"), Updated: stamp(), Revision: uuid(), Live: f("live") != "", APIID: f("apiid"), PublishAt: f("publishat")}
 		if a.PublishAt != "" {
 			if _, err := time.ParseInLocation("2006-01-02T15:04", a.PublishAt, zone); err != nil {
 				return bad
@@ -333,6 +335,8 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 			}
 		}
 		return put(t, "post:"+id, a)
+	case "seo-enrich":
+		return enrichDocs(t, r.PostForm["target"], f("fields"))
 	case "seo-batch":
 		return batchJobs(t, r.PostForm["task"], f("state"))
 	case "seo-fill":

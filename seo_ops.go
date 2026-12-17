@@ -12,7 +12,14 @@ func fillCopy(old, draft CopyText) CopyText {
 	return CopyText{Title: cmp.Or(old.Title, draft.Title), Description: cmp.Or(old.Description, draft.Description), Keywords: cmp.Or(old.Keywords, draft.Keywords), LongTail: cmp.Or(old.LongTail, draft.LongTail), Answer: cmp.Or(old.Answer, draft.Answer), UseCase: cmp.Or(old.UseCase, draft.UseCase), FAQ: cmp.Or(old.FAQ, draft.FAQ)}
 }
 
-func fillMetadata(t *bolt.Tx, ids []string) error {
+func fillMetadata(t *bolt.Tx, ids []string) error { return updateDocs(t, ids, "meta") }
+func enrichDocs(t *bolt.Tx, ids []string, mode string) error {
+	if mode != "tail" && mode != "faq" && mode != "both" {
+		return fmt.Errorf("请选择补齐字段")
+	}
+	return updateDocs(t, ids, mode)
+}
+func updateDocs(t *bolt.Tx, ids []string, mode string) error {
 	if len(ids) == 0 || len(ids) > 25 {
 		return fmt.Errorf("请选择 1 至 25 个接口")
 	}
@@ -32,9 +39,19 @@ func fillMetadata(t *bolt.Tx, ids []string) error {
 			return fmt.Errorf("接口不可用或已排除")
 		}
 		old := seoCopy(a)
-		v := fillCopy(old, CopyText{Title: clipText(a.Name+" API 接口文档与调用示例", 60), Description: clipText(cmp.Or(a.Answer, a.Desc, a.UseCase), 200)})
-		if v.Description == "" {
-			return fmt.Errorf("%s 缺少说明，请先补充简介", id)
+		v := old
+		if mode == "meta" {
+			v = fillCopy(old, CopyText{Title: clipText(a.Name+" API 接口文档与调用示例", 60), Description: clipText(cmp.Or(a.Answer, a.Desc, a.UseCase), 200)})
+			if v.Description == "" {
+				return fmt.Errorf("%s 缺少说明，请先补充简介", id)
+			}
+		} else {
+			if mode != "faq" && old.LongTail == "" {
+				v.LongTail = strings.Join(a.TailSuggestions(), "\n")
+			}
+			if mode != "tail" && old.FAQ == "" {
+				v.FAQ = a.SuggestedFAQ()
+			}
 		}
 		if v != old {
 			changed = true

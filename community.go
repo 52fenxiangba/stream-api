@@ -238,6 +238,11 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		default:
 			return invalid
 		}
+		if r.PostForm.Has("heroTitle") {
+			if err := saveHero(t, f("heroTitle")); err != nil {
+				return err
+			}
+		}
 		if r.PostForm.Has("shortcut") {
 			switch f("shortcut") {
 			case "ranking", "posts", "developer", "plans":

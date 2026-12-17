@@ -312,6 +312,9 @@ func replaceKey(t *bolt.Tx, old, newKey string) error {
 type Appearance struct{ Font, Radius string }
 
 func platformPage(t *bolt.Tx, p *Page) {
+	if p.Path == "/" || p.Tab == "appearance" {
+		p.HeroTitle = read[string](t, "hero-title")
+	}
 	p.Shortcut = read[string](t, "shortcut")
 	p.Appearance = read[Appearance](t, "appearance")
 	p.Accent = read[string](t, "accent")

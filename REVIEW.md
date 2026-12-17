@@ -1,3 +1,9 @@
+# 溪流 API v4.1.0 验证记录
+
+- TestSEOCenter、TestSEOArchive、TestSEOImages、TestSEOManualLinks 覆盖关键词去重、手写 FAQ 保留、批量补齐、质量提示、标题长度、跨月汇总与保留期限、图片错误响应、背景图版本和手动关联。
+- 临时数据库与 Chrome 在 1366 和 390 像素下验证 SEO 页面、周报月报入口和首页标题预览。海港 TestRenderedPages 11.762s、星轨 go test -count=1 ./... 21.583s 通过。
+- node --check ui/admin.js、go vet ./...、Linux 和 Windows amd64 构建通过。未部署生产站，未验证外站响应、真实流量变化或搜索收录。
+
 # 溪流 API v4.0.0 验证记录
 
 - TestPackQuoteAndShare、TestKeyDatesAndAdminFind、TestTransferAndCoverage 通过。临时数据库验证原价与折扣、过期报价拒绝、余额和分成、消费统计、密钥方法和日期、非管理员访问限制、动态配置迁移、覆盖提醒及无效回滚文件拒绝。

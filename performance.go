@@ -213,6 +213,9 @@ func staticAsset(file string) http.HandlerFunc {
 	if err != nil {
 		panic(err)
 	}
+	if file == "site.css" {
+		raw = bytes.ReplaceAll(raw, []byte(".svg)"), []byte(".svg?v="+releaseVersion+")"))
+	}
 	var buf bytes.Buffer
 	z := gzip.NewWriter(&buf)
 	z.Write(raw)

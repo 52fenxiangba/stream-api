@@ -196,6 +196,8 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Positions = read[[]Position](t, "positions")
 		p.Ideas = ideas(p.KeywordsTop, items)
 		trafficPanel(t, p)
+		p.Weekly = read[PeriodReport](t, "search-week")
+		p.Monthly = read[PeriodReport](t, "search-month")
 		p.LastCoverage = read[Coverage](t, "geo-baseline")
 		p.DailySEO = read[bool](t, "seo-daily")
 		for _, a := range items {

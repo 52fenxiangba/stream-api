@@ -72,10 +72,12 @@ func searchDetails(t *bolt.Tx, p *Page) {
 		add(p.Item.Group, categoryURL(p.Item.Group))
 	case p.Article.Slug != "":
 		add("资讯与教程", "/posts")
-		p.LinkTerms = articleTerms(p.Items, p.Article)
+		if !p.Article.ManualLinks {
+			p.LinkTerms = articleTerms(p.Items, p.Article)
+		}
 		id = p.Article.APIID
 		for _, a := range p.Items {
-			if !a.NoIndex && (a.ID == id || id == "" && mentionsAPI(p.Article, a)) {
+			if !a.NoIndex && (a.ID == id || id == "" && !p.Article.ManualLinks && mentionsAPI(p.Article, a)) {
 				p.LinkedAPI = a
 				id = a.ID
 				break
@@ -95,7 +97,7 @@ func searchDetails(t *bolt.Tx, p *Page) {
 		if v.Slug == p.Article.Slug {
 			continue
 		}
-		if p.Path == "/guide" && v.Kind == "教程" || id != "" && (v.APIID == id || v.APIID == "" && p.Item.ID != "" && mentionsAPI(v, p.Item)) {
+		if p.Path == "/guide" && v.Kind == "教程" || id != "" && (v.APIID == id || v.APIID == "" && !v.ManualLinks && p.Item.ID != "" && mentionsAPI(v, p.Item)) {
 			p.ReadNext = append(p.ReadNext, v)
 		} else if v.Kind == p.Article.Kind && len(similar) < 4 {
 			similar = append(similar, v)

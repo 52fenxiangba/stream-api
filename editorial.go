@@ -116,6 +116,7 @@ func reviewArticle(p *Page) {
 			}
 		}
 	}
+	p.QualityNotes = qualityNotes(p.Editing.Body)
 	baseSet := fragments(p.Editing.Body)
 	if len(baseSet) == 0 {
 		return

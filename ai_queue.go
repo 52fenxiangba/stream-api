@@ -41,6 +41,7 @@ func aiPanel(t *bolt.Tx, p *Page, r *http.Request) {
 			p.SelectedJob = job
 			p.Comparison = read[AIResult](t, "ai-copy:"+job.ID)
 			if job.Kind == "教程" && job.State == "待审核" {
+				p.QualityNotes = qualityNotes(p.Comparison.After.Body)
 				p.SimilarWarning = similarWarning(p.Comparison.After.Body, published(t, true))
 			}
 		}

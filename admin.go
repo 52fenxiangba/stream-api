@@ -232,7 +232,7 @@ func adminReturn(op string) string {
 		return "/admin/baidu"
 	case "moderate":
 		return "/admin/feedback"
-	case "seo", "seo-fill":
+	case "seo", "seo-fill", "seo-enrich":
 		return "/admin/seo"
 	case "probes":
 		return "/admin/health"

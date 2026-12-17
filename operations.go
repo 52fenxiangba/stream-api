@@ -57,7 +57,9 @@ func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 		p.Search = strings.TrimSpace(q.Get("q"))
 		p.SEOFilter = q.Get("filter")
 		needle := strings.ToLower(p.Search)
-		for _, a := range list(t) {
+		items := list(t)
+		p.KeywordRows, p.KeywordTotal, p.SharedTerms = keywordMap(items, p.Search)
+		for _, a := range items {
 			if a.closed() || a.Missing {
 				continue
 			}
@@ -297,7 +299,12 @@ func maintenanceLoop() {
 		if e := pushPages(); e != nil {
 			log.Print(e)
 		}
-		if e := db.Update(func(t *bolt.Tx) error { return expiryNotices(t, time.Now()) }); e != nil {
+		if e := db.Update(func(t *bolt.Tx) error {
+			if err := archiveReports(t, trafficDate()); err != nil {
+				return err
+			}
+			return expiryNotices(t, time.Now())
+		}); e != nil {
 			log.Print(e)
 		}
 		scheduleSEO()

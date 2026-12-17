@@ -18,7 +18,7 @@
 <div><strong>{{if eq .Kind "教程"}}本地教程模板{{else}}生成前{{end}}</strong>{{template "ai-copy" $.Comparison.Before}}</div>
 <div><strong>模型建议</strong>{{template "ai-copy" $.Comparison.After}}</div></div>{{end}}
 {{if or (eq .State "待审核") (eq .State "排队中")}}
-{{with $.SimilarWarning}}<p role="alert">{{.}}</p>{{end}}<p>请核对参数、访问条件和示例。应用 SEO 将更新公开文档。教程转为草稿后可在文章库编辑并定时发布。</p>
+{{range $.QualityNotes}}<p>{{.}}</p>{{end}}{{with $.SimilarWarning}}<p role="alert">{{.}}</p>{{end}}<p>请核对参数、访问条件和示例。应用 SEO 将更新公开文档。教程转为草稿后可在文章库编辑并定时发布。</p>
 <form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}
 {{if eq .State "待审核"}}<button name="op" value="approve-ai">{{if eq .Kind "教程"}}转为教程草稿{{else}}应用 SEO 文案{{end}}</button>{{end}}
 <button name="op" value="discard-ai">{{if eq .State "待审核"}}放弃建议{{else}}取消任务{{end}}</button></form>{{end}}
