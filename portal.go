@@ -46,6 +46,9 @@ type Portal struct {
 var iconOptions = map[string]string{"星标": "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z", "目录": "M3 5h18M3 12h18M3 19h18", "方格": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z", "趋势": "M2 18l7-8 5 4 8-11", "消息": "M3 4h18v13H9l-6 4z"}
 
 func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
+	if p.Me.Name != "" {
+		p.Unread = read[int](t, "unread:"+p.Me.Name)
+	}
 	n := p.Me.Name
 	if p.Path == "/admin" {
 		p.MenuStyle = read[MenuStyle](t, "menu-style")
@@ -75,7 +78,7 @@ func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
 	switch p.Path {
 	case "/member":
 		p.Points = read[int](t, "points:"+n)
-		p.Unread = read[int](t, "unread:"+n)
+
 		p.EmailAlerts = read[bool](t, "notify:"+n)
 		p.OptIn = read[bool](t, "share-income:"+n)
 	case "/ranking":

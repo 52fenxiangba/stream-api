@@ -194,7 +194,11 @@ func drill(dir, name string) (msg string, err error) {
 	if dst.Close() != nil || e != nil || n != info.Size() {
 		return "", bad
 	}
-	copyDB, e := bolt.Open(dst.Name(), 0600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
+	return verifySnapshotFile(dst.Name(), name)
+}
+func verifySnapshotFile(path, name string) (msg string, err error) {
+	bad := fmt.Errorf("快照不可读或校验失败")
+	copyDB, e := bolt.Open(path, 0600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 	if e != nil {
 		return "", bad
 	}

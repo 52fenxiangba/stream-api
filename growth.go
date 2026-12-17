@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.8.0"
+const releaseVersion = "3.9.0"
 
 type Perks struct {
 	Name                      string
@@ -56,6 +56,7 @@ type RankRow struct {
 	Score    float64
 }
 type Growth struct {
+	MemberCenter
 	ContentOps
 	Editorial
 	Insights
@@ -125,6 +126,11 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 		p.SearchAdmin = searchAdmin(t)
 	case "backup":
 		p.BackupAdmin = backupAdmin(t)
+		p.AutoCheck = read[string](t, "daily-checked")
+		p.BackupProblem = read[string](t, "daily-problem")
+		for _, v := range p.Snapshots {
+			p.SnapshotBytes += v.Size
+		}
 	}
 	if p.Me.Name != "" && (p.Path == "/" || p.Item.ID != "" || p.Path == "/member") {
 		p.Favorites = read[[]string](t, "stars:"+p.Me.Name)
@@ -148,10 +154,14 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 	case "/member":
 		p.Warning = read[Warning](t, "warn:"+p.Me.Name)
 		p.Search, p.Status, p.DayFilter = q.Get("api"), q.Get("status"), q.Get("date")
-		p.Usage = slices.DeleteFunc(p.Usage, func(line string) bool {
-			v := strings.Split(line, " · ")
-			return len(v) != 4 || !strings.HasPrefix(v[0], p.DayFilter) || !strings.Contains(v[1], p.Search) || !strings.HasPrefix(v[2], p.Status)
-		})
+		p.MinMillis, _ = strconv.Atoi(q.Get("ms"))
+		p.MinMillis = max(0, p.MinMillis)
+		p.Usage = filterUsage(p.Usage, p.Search, p.Status, p.DayFilter, p.MinMillis)
+		for _, a := range p.Items {
+			if !a.closed() && !a.Missing && slices.Contains(p.Favorites, a.ID) {
+				p.SavedTools = append(p.SavedTools, a)
+			}
+		}
 	case "/ranking":
 		p.speedBoard(t)
 		fav := map[string]int{}

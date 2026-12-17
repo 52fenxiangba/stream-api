@@ -152,3 +152,9 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 #modules>div input[type=checkbox]{width:18px;height:18px}
 .job-picker{max-height:340px;overflow:auto;display:grid;gap:10px}
 .job-picker label{overflow-wrap:anywhere}
+
+.watch-board{display:grid;grid-template-columns:1fr 1.4fr 1fr;align-items:start;gap:18px;margin-bottom:18px}
+.watch-board h3,.watch-board h2{margin:0 0 10px;font-size:16px}
+.watch-board>div{min-width:0;overflow-wrap:anywhere}
+.watch-board p{font-variant-numeric:tabular-nums;font-size:13px;margin:6px 0}
+@media(max-width:850px){.watch-board{grid-template-columns:1fr}}

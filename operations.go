@@ -283,6 +283,9 @@ func maintenanceLoop() {
 		if env("AUTO_BACKUP") == "1" {
 			if e := snapshot("backups", true); e != nil {
 				log.Print(e)
+				if err := db.Update(backupFailure); err != nil {
+					log.Print(err)
+				}
 			}
 		}
 		if _, _, e := mapSnapshot(); e != nil {
@@ -342,6 +345,11 @@ func makeSnapshot(dir string, daily, verify bool) error {
 	if e != nil {
 		return e
 	}
+	if daily {
+		if _, err := verifySnapshotFile(f.Name(), filepath.Base(name)); err != nil {
+			return err
+		}
+	}
 	if e = os.Rename(f.Name(), name); e != nil {
 		return e
 	}
@@ -365,7 +373,23 @@ func makeSnapshot(dir string, daily, verify bool) error {
 			files = files[1:]
 		}
 	}
-	return db.Update(func(t *bolt.Tx) error { return put(t, "backupAt", stamp()+" · "+filepath.Base(name)) })
+	return db.Update(func(t *bolt.Tx) error {
+		at := stamp() + " · " + filepath.Base(name)
+		if daily {
+			if err := put(t, "daily-checked", at); err != nil {
+				return err
+			}
+			if read[string](t, "daily-problem") != "" {
+				if err := event(t, "mail:admin", "每日快照已恢复并验证通过"); err != nil {
+					return err
+				}
+				if err := put(t, "daily-problem", ""); err != nil {
+					return err
+				}
+			}
+		}
+		return put(t, "backupAt", at)
+	})
 }
 func updateReady() bool {
 	u, e := url.Parse(env("UPGRADE_URL"))
@@ -471,4 +495,14 @@ func installProgram(path, next string, upgrade bool) error {
 		}
 	}
 	return os.Rename(next, path)
+}
+
+func backupFailure(t *bolt.Tx) error {
+	if read[string](t, "daily-problem") != "" {
+		return nil
+	}
+	if err := put(t, "daily-problem", stamp()); err != nil {
+		return err
+	}
+	return event(t, "mail:admin", "每日快照创建或校验异常，请检查存储空间和服务日志")
 }

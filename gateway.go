@@ -132,16 +132,7 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 	if name == "" {
 		name = "ip:" + remoteIP(r)
 	}
-	day, minute := 500, 30
-	if u.VIP() {
-		day, minute = 10000, 120
-		if u.Super {
-			day, minute = 50000, 300
-		}
-	}
-	if u.VIP() && u.Perks.Name != "" {
-		day, minute = u.Perks.Daily, u.Perks.Minute
-	}
+	day, minute := accountLimits(u)
 	k := "quota:" + name
 	v := read[struct {
 		Date         string
@@ -359,24 +350,24 @@ func (u User) LogDays() int {
 	}
 	return 7
 }
-func usageEvent(t *bolt.Tx, u User, s string) error {
-	key := "usage:" + u.Name + ":" + today()
-	return event(t, key, s)
-}
 func cleanExpired(t *bolt.Tx) error {
 	if read[string](t, "cleaned") == today() {
 		return nil
 	}
 	c := t.Bucket([]byte("site")).Cursor()
 	var stale []string
+	var lastUser, cutoff string
 	for k, _ := c.Seek([]byte("usage:")); strings.HasPrefix(string(k), "usage:"); k, _ = c.Next() {
 		parts := strings.Split(string(k), ":")
 		if len(parts) != 3 {
 			continue
 		}
-		user := read[User](t, "user:"+parts[1])
-		if parts[2] < time.Now().In(zone).AddDate(0, 0, 1-user.LogDays()).Format(time.DateOnly) {
-			stale = append(stale, string(k))
+		if parts[1] != lastUser {
+			lastUser = parts[1]
+			cutoff = dateAgo(read[User](t, "user:"+lastUser).LogDays() - 1)
+		}
+		if parts[2] < cutoff {
+			stale = append(stale, string(k), "usage-total:"+parts[1]+":"+parts[2])
 		}
 	}
 	for _, k := range stale {

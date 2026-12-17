@@ -151,10 +151,7 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	verificationPage(t, r, p)
 	if p.Me.Name != "" && p.Path == "/member" {
 		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
-		for i := 0; i < p.Me.LogDays(); i++ {
-			d := time.Now().In(zone).AddDate(0, 0, -i).Format(time.DateOnly)
-			p.Usage = append(p.Usage, read[[]string](t, "usage:"+p.Me.Name+":"+d)...)
-		}
+		memberSummary(t, p)
 	}
 
 	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)

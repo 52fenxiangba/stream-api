@@ -1,0 +1,20 @@
+{{define "member-center"}}
+<div class="member-board">
+<div class="quota-panel"><div><strong>{{.Me.Name}}</strong>{{if not .Me.Admin}} · {{.Me.Expiry}}{{end}}</div>
+{{if .Me.Admin}}<h2>管理员账户</h2><p>不受普通调用额度限制</p>{{else}}<h2>今日已用 {{.QuotaUsed}} / {{.QuotaLimit}} 次</h2><progress value="{{.QuotaUsed}}" max="{{.QuotaLimit}}" aria-label="每日额度"></progress><p>每分钟最多 {{.MinuteLimit}} 次 · 北京时间零点重置</p>{{end}}
+<div class="member-short"><a href="#usage">查调用日志</a><a href="#messages">未读消息 {{.Unread}}</a><a href="#saved-tools">我的收藏 {{len .SavedTools}}</a></div></div>
+<div class="use-chart"><h2>近 {{.Me.LogDays}} 天调用</h2><p>{{.UsageTotal}} 次请求 · {{.UsageOK}} 次成功</p>
+<div class="usage-days" tabindex="0" role="region" aria-label="每日调用量，滚动查看历史">{{range .UsageTrend}}<div><time>{{slice .Day 5}}</time><progress value="{{.Total}}" max="{{$.UsagePeak}}" aria-label="{{.Day}} 调用次数"></progress><a href="/member?date={{.Day}}#usage">{{.Total}}{{if .Partial}}+{{end}} 次</a></div>{{end}}</div>
+<small>{{if gt .Me.LogDays 3}}上下滚动查看更多日期，{{end}}点击次数查看明细。{{if .PartialHistory}}带 + 的日期仅含升级前保留的明细和升级后新增的调用。{{end}}</small></div></div>
+<details id="saved-tools"><summary>收藏与快捷调试 · {{len .SavedTools}}</summary>
+{{if .SavedTools}}<label>本机收藏夹<select id="member-folder"><option value="">全部收藏</option></select></label>
+{{range .SavedTools}}<div class="saved-row" data-saved="{{.ID}}"><a href="/docs/{{.ID}}">{{.Name}}</a><span>{{.Access}}</span><a href="/docs/{{.ID}}#console">去调试 →</a></div>{{end}}{{end}}
+<a href="/?group=已收藏#search">到首页整理分组 →</a></details>
+{{end}}
+{{define "compare-plans"}}
+<p>按当前售价与权益对比。调用额度按北京时间每天重置，按次付费接口另计。</p>
+<div class="plan-matrix" tabindex="0" role="region" aria-label="套餐对比"><table>
+<thead><tr><th>套餐</th><th>售价</th><th>有效期</th><th>每日次数</th><th>每分钟</th><th>密钥</th><th>日志</th></tr></thead>
+<tbody><tr><th>免费</th><td>¥0</td><td>长期</td><td>500</td><td>30</td><td>1</td><td>1 天</td></tr>
+{{range .Plans}}<tr><th>{{.Name}}{{if .Perks.Name}} · {{.Perks.Name}}{{end}}</th><td>¥{{money .Price}}</td><td>{{.Days}} 天</td>{{with .Benefits}}<td>{{.Daily}}</td><td>{{.Minute}}</td><td>{{.Keys}}</td><td>{{.Logs}} 天</td>{{end}}</tr>{{end}}</tbody></table></div>
+{{end}}

@@ -123,6 +123,7 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 			if p.Tab == "apis" {
 				break
 			}
+			overviewTasks(t, &p)
 			p.Income = read[int](t, "income:"+today())
 			p.Joins = read[int](t, "joins:"+today())
 			p.Support = read[int](t, "support")

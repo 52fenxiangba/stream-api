@@ -475,3 +475,27 @@ body[data-theme=violet][data-tone=dark]{--bg:#100f20;--panel:#1c1931;--text:#fbf
 @media(min-width:721px){.explore .quick[data-module]{grid-column:1}}
 @media(min-width:801px){:is(.harbor,.violet) .startlinks{justify-content:flex-start}}
 @media(max-width:800px){.harbor .hero p{background:#d5f4ff;width:fit-content;max-width:100%;padding:3px 6px 3px 0;border-radius:4px}.harbor .hero h1{max-width:64%}}
+
+.member-board{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);background:var(--panel);border-radius:20px;overflow:hidden;margin:20px 0}
+.member-board>div{padding:24px;min-width:0;overflow-wrap:anywhere}
+.member-board h2{font-size:23px;margin:10px 0}
+.quota-panel{background:var(--wash);display:flex;flex-direction:column;justify-content:center}
+.member-board progress{width:100%;height:12px;accent-color:var(--accent)}
+.member-short{display:flex;gap:6px 18px;flex-wrap:wrap}
+.member-short a,.usage-days a,.saved-row a,#saved-tools>a{color:var(--accent);font-weight:600;line-height:44px}
+.usage-days{max-height:145px;overflow:auto;font-variant-numeric:tabular-nums}
+.usage-days>div{display:grid;align-items:center;grid-template-columns:52px 1fr auto;gap:12px}
+.usage-days a{min-width:50px;text-align:right}
+#saved-tools{border-block:1px solid var(--line);padding:12px 0}
+#saved-tools select{max-width:100%;margin:10px}
+.saved-row{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;border-bottom:1px solid var(--line)}
+#messages [data-new]{border-inline-start:3px solid var(--accent);padding:10px;background:var(--wash)}
+#messages [data-new] strong{color:var(--accent)}
+.plan-matrix{overflow:auto;margin:24px 0;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.plan-matrix table{width:100%;border-spacing:0;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.plan-matrix :is(th,td){padding:17px 15px;border-bottom:1px solid var(--line)}
+.plan-matrix th:first-child{position:sticky;left:0;white-space:normal;min-width:104px;text-align:left;background:var(--panel)}
+.plan-matrix tr:hover td,.plan-matrix thead th{background:var(--wash)}
+#request-view{white-space:pre-wrap;overflow-wrap:anywhere}
+#param-size{color:var(--secondary)}
+@media(max-width:760px){.member-board{grid-template-columns:1fr}.member-board>div{padding:16px}.member-board h2{font-size:20px}.member-short{gap:0 12px;font-size:14px}.plan-matrix :is(th,td){padding:13px 10px}.saved-row{font-size:14px;gap:8px}}

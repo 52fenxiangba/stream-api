@@ -1,3 +1,9 @@
+# 溪流 API v3.9.0 验证记录
+
+- TestMemberUsageHistory、TestMemberIncident、TestCheckedDailySnapshot 通过。临时数据库验证 107 次调用与 100 条明细、耗时筛选和跨账号隔离、汇总过期清理、故障恢复去重、自动备份异常及校验失败阻止发布。
+- Chrome 1366 和 390 像素视口检查会员趋势、收藏夹、未读消息、套餐对比、运营首页、备份状态、GET 和 POST JSON 请求预览及停止等待。一次热搜测试提前刷新后超时，调整临时浏览器脚本等待异步统计后重测，海港 TestRenderedPages 通过（10.626s），星轨 go test -count=1 ./... 通过（17.519s）。
+- node --check ui/site.js、go vet ./... 通过。Linux 和 Windows amd64 构建完成。未进行生产部署、真实计费、外部通知发送或生产数据库恢复。
+
 # 溪流 API v3.8.0 验证记录
 
 - TestKnowledgeAndCovers、TestModuleAndBatch、TestTopicAndMetadataTransaction 通过。覆盖知识库字段及排除项、草稿和定时封面不可见、撤下文章后封面返回 404、ETag 复验 304、主题及模块校验、批量进度、分类模板和修复回滚。

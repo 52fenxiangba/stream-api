@@ -9,6 +9,7 @@
 <div class="workspace"><header><button id="menu" class="mobile" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false">☰</button><span>管理后台　/　{{.Title}}</span><a href="/">访问前台 ↗</a><strong>{{.Me.Name}}</strong></header><div id="worktabs" aria-label="最近打开的后台页面"></div>
 <main id="content"><div class="heading"><h1>{{.Title}}</h1>{{if eq .Tab "overview"}}<a class="primary" href="/admin/new">＋ 新增接口</a>{{end}}</div>
 {{if eq .Tab "overview"}}
+<article class="watch-board"><div><h2>运行概览</h2><a href="/admin/health">故障 {{len .Faults}} · 巡检详情 →</a>{{range .Faults}}<p>{{.Name}} · HTTP {{.Status}} · {{.Outage}}</p>{{end}}</div><div><h3>近期告警与恢复</h3>{{range .RecentEvents}}<p>{{.}}</p>{{else}}<p>暂无变更记录</p>{{end}}</div><div><h3>每日快照</h3><p>{{if .BackupProblem}}备份异常 · {{.BackupProblem}}{{else if .Automatic}}{{or .AutoCheck "等待首次校验"}}{{else}}未开启{{end}}</p><a href="/admin/backup">管理备份 →</a></div></article>
 <div class="stats"><article><small>今日调用</small><b>{{.Today.Calls}}</b><span>累计 {{.Total}} 次</span></article>
 <article><small>已开放接口</small><b>{{.Online}}</b><a href="/admin/apis">{{.Pending}} 待配置 · {{.Offline}} 已停用</a></article>
 <article><small>注册会员</small><b>{{.MemberCount}}</b><a href="/admin/users">今日新增 {{.Joins}} 人</a></article>

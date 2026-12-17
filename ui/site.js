@@ -254,18 +254,22 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
  if(paid&&mode!=='Pass'&&!confirm(mode==='Trial'?'成功后将扣除 1 次试用额度，继续吗？':'成功后将扣除 1 次已购额度，继续吗？'))return
  const headers=paid?{['X-Use-'+mode]:'1'}:{}
  const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;form.querySelector('button[type=reset]').disabled=true;img.hidden=true;out.textContent='请求中…'
+ const controller=new AbortController(),cancel=document.querySelector('#cancel-debug')
+ cancel.hidden=false
+ cancel.onclick=()=>controller.abort()
  const start=performance.now(),fd=new FormData(form)
  const remember=document.querySelector('#keep-q').checked,epoch=traceEpoch
  const method=document.querySelector('#method')?.selectedIndex===1?'POST JSON':fd.has('file')?'POST 文件':'GET'
  let status='请求失败'
  try{
  const post=document.querySelector('#method')?.selectedIndex===1,file=fd.has('file')
- const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),file?{method:'POST',headers,body:fd}:post?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{headers})
+ const options=file?{method:'POST',headers,body:fd}:post?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{headers}
+ const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),{...options,signal:controller.signal})
  const {code,data}=await res.json();status=String(code)
  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
  if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}
  out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
- }catch{out.textContent='请求失败，请稍后重试'}finally{button.disabled=false;form.querySelector('button[type=reset]').disabled=false
+ }catch{if(controller.signal.aborted){status='已停止等待';out.textContent='已停止等待，服务端可能仍在处理请求。'}else out.textContent='请求失败，请稍后重试'}finally{cancel.hidden=true;cancel.onclick=null;button.disabled=false;form.querySelector('button[type=reset]').disabled=false
  if(epoch===traceEpoch)addTrace(method,status,Math.round(performance.now()-start),remember&&document.querySelector('#keep-q').checked?fd.get('q'):null)
  }
 })
@@ -352,6 +356,7 @@ function addTrace(method,status,elapsed,q){
  field.value=q
  const choice=document.querySelector('#method')
  if(choice)choice.selectedIndex=method==='GET'?0:1
+ field.dispatchEvent(new Event('input',{bubbles:true}))
  field.focus()
  }
  line.append(restore)
@@ -477,3 +482,36 @@ if(readingIndex){
  addEventListener('scroll',()=>{if(!pending){pending=true;requestAnimationFrame(markChapter)}},{passive:true})
  markChapter()
 }
+
+const memberFolder=document.querySelector('#member-folder')
+if(memberFolder){
+ const rows=[...document.querySelectorAll('[data-saved]')]
+ const groups=Object.assign(Object.create(null),loadLocal('groups',{}))
+ const group=row=>groups[row.dataset.saved]||'默认收藏'
+ for(const name of new Set(rows.map(group)))memberFolder.add(new Option(name,name))
+ memberFolder.onchange=()=>{for(const row of rows)row.hidden=!!memberFolder.value&&group(row)!==memberFolder.value}
+}
+const unreadOnly=document.querySelector('#unread-only')
+if(unreadOnly)unreadOnly.onchange=()=>{for(const row of document.querySelectorAll('[data-message]'))row.hidden=unreadOnly.checked&&!row.hasAttribute('data-new')}
+const previewForm=document.querySelector('#debug')
+if(previewForm){
+ const renderPreview=()=>{
+  const q=previewForm.elements.q.value,method=document.querySelector('#method')
+  const target=previewForm.getAttribute('action')
+  const billing=document.querySelector('#billing-mode')
+  const header=billing?'\nX-Use-'+billing.value+': 1':''
+  document.querySelector('#param-size').textContent='参数 q · '+new TextEncoder().encode(q).length+' 字节'
+  document.querySelector('#request-view').textContent=!method?'POST '+target+header+'\nmultipart/form-data\nfile: '+(previewForm.elements.file.files[0]?.name||'未选择')+'\nq: '+q:method.selectedIndex===1?'POST '+target+header+'\nContent-Type: application/json\n\n'+JSON.stringify({q},null,2):'GET '+target+'?'+new URLSearchParams({q})+header
+ }
+ previewForm.addEventListener('input',renderPreview)
+ previewForm.addEventListener('reset',()=>queueMicrotask(renderPreview))
+ renderPreview()
+}
+function showMemberAnchor(){
+ if(location.hash==='#saved-tools'){
+  const saved=document.querySelector('#saved-tools')
+  if(saved)saved.open=true
+ }
+}
+addEventListener('hashchange',showMemberAnchor)
+showMemberAnchor()
