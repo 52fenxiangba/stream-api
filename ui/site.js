@@ -263,9 +263,14 @@ document.querySelector('#debug')?.addEventListener('reset',()=>{
 document.querySelector('#debug')?.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,out=document.querySelector('pre[aria-live]'),img=document.querySelector('#preview'),button=form.querySelector('button')
- const paid=Number(form.dataset.fee)>0,mode=form.querySelector('#billing-mode')?.value||'Pack'
- if(paid&&mode!=='Pass'&&!confirm(mode==='Trial'?'成功后将扣除 1 次试用额度，继续吗？':'成功后将扣除 1 次已购额度，继续吗？'))return
- const headers=paid?{['X-Use-'+mode]:'1'}:{}
+ const fee=Number(form.dataset.fee),paid=fee>0,mode=form.querySelector('#billing-mode')?.value||'Pack'
+ const customKey=form.querySelector('#debug-key')?.value.trim()||''
+ if(paid&&mode!=='Pass'&&!confirm(mode==='Trial'?'成功后将扣除 1 次试用额度，继续吗？':mode==='Balance'?'成功后将按量扣除余额 ¥'+(fee/100).toFixed(2)+'（需填写主密钥），继续吗？':'成功后将扣除 1 次已购额度，继续吗？'))return
+ const headers=customKey?{'X-API-Key':customKey}:{'X-Debug':'1'}
+ if(paid){
+  headers['X-Use-'+mode]='1'
+  if(mode==='Balance')headers['X-Max-Fee']=String(fee)
+ }
  const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;form.querySelector('button[type=reset]').disabled=true;img.hidden=true;out.textContent='请求中…'
  const controller=new AbortController(),cancel=document.querySelector('#cancel-debug')
  cancel.hidden=false
@@ -526,7 +531,14 @@ if(previewForm){
   const q=previewForm.elements.q.value,method=document.querySelector('#method')
   const target=previewForm.getAttribute('action')
   const billing=document.querySelector('#billing-mode')
-  const header=billing?'\nX-Use-'+billing.value+': 1':''
+  const fee=Number(previewForm.dataset.fee)
+  const customKey=previewForm.querySelector('#debug-key')?.value.trim()||''
+  let header=''
+  if(customKey)header+='\nX-API-Key: ****'
+  if(billing){
+   header+='\nX-Use-'+billing.value+': 1'
+   if(billing.value==='Balance'&&fee>0)header+='\nX-Max-Fee: '+fee
+  }
   document.querySelector('#param-size').textContent='参数 q · '+new TextEncoder().encode(q).length+' 字节'
   document.querySelector('#request-view').textContent=!method?'POST '+target+header+'\nmultipart/form-data\nfile: '+(previewForm.elements.file.files[0]?.name||'未选择')+'\nq: '+q:method.selectedIndex===1?'POST '+target+header+'\nContent-Type: application/json\n\n'+JSON.stringify({q},null,2):'GET '+target+'?'+new URLSearchParams({q})+header
  }
@@ -534,6 +546,25 @@ if(previewForm){
  previewForm.addEventListener('reset',()=>queueMicrotask(renderPreview))
  renderPreview()
 }
+async function reloadCaptcha(focusInput){
+ try{
+  const res=await fetch('/captcha/new',{credentials:'omit',signal:AbortSignal.timeout(8000)})
+  if(!res.ok)return
+  const {token,question}=await res.json()
+  for(const el of document.querySelectorAll('input[name="token"]'))el.value=token
+  for(const img of document.querySelectorAll('img[src^="/captcha/"]'))img.src='/captcha/'+question+'.png'
+  for(const a of document.querySelectorAll('a[href^="/captcha/"]'))a.href='/captcha/'+question+'.wav'
+  for(const ans of document.querySelectorAll('input[name="answer"]'))ans.value=''
+  focusInput?.focus()
+ }catch{}
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-refresh-captcha]')
+ const img=e.target.closest('img[src^="/captcha/"]')
+ if(!btn&&!img)return
+ const form=e.target.closest('form')
+ reloadCaptcha(form?.querySelector('input[name="answer"]'))
+})
 function showMemberAnchor(){
  if(location.hash==='#saved-tools'){
   const saved=document.querySelector('#saved-tools')

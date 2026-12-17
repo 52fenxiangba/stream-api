@@ -7,6 +7,8 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -60,10 +62,12 @@ var adminMenu = []menuItem{
 
 type Dashboard struct {
 	CommunityAdmin
-	Tab                                   string
-	Menu                                  []menuItem
-	Pending, Online, Offline, MemberCount int
-	Today                                 Metrics
+	Tab                                                  string
+	Menu                                                 []menuItem
+	Pending, Online, Offline, MemberCount                int
+	APIsQuery, APIsState                                 string
+	APIsPage, APIsPages, APIsTotal, APIsPrev, APIsNext   int
+	Today                                                Metrics
 }
 
 func adminPage(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +125,33 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if p.Tab == "apis" {
+				q := r.URL.Query()
+				p.APIsQuery = strings.TrimSpace(q.Get("q"))
+				p.APIsState = q.Get("state")
+				term := strings.ToLower(p.APIsQuery)
+				var filtered []API
+				for _, a := range p.Items {
+					if p.APIsState != "" && a.State() != p.APIsState {
+						continue
+					}
+					if term != "" && !strings.Contains(strings.ToLower(a.ID+" "+a.Name+" "+a.Group+" "+a.Desc), term) {
+						continue
+					}
+					filtered = append(filtered, a)
+				}
+				const adminPageSize = 50
+				p.APIsTotal = len(filtered)
+				p.APIsPages = max(1, (p.APIsTotal+adminPageSize-1)/adminPageSize)
+				pageNum, _ := strconv.Atoi(q.Get("page"))
+				p.APIsPage = min(max(1, pageNum), p.APIsPages)
+				if p.APIsPage > 1 {
+					p.APIsPrev = p.APIsPage - 1
+				}
+				if p.APIsPage < p.APIsPages {
+					p.APIsNext = p.APIsPage + 1
+				}
+				start := (p.APIsPage - 1) * adminPageSize
+				p.Items = filtered[start:min(start+adminPageSize, len(filtered))]
 				break
 			}
 			overviewTasks(t, &p)

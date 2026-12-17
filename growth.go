@@ -10,10 +10,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-const releaseVersion = "4.2.0"
+const releaseVersion = "4.3.0"
 
 type Perks struct {
 	Name                      string
@@ -87,12 +88,38 @@ func (a Post) State() string {
 }
 func (a Post) Visible() bool       { return a.Live && a.PublishAt <= strings.Replace(stamp(), " ", "T", 1) }
 func (a Post) DisplayDate() string { return max(a.Updated, strings.Replace(a.PublishAt, "T", " ", 1)) }
+type publishedCacheEntry struct {
+	owner    *bolt.DB
+	revision int
+	posts    []Post
+}
+
+var (
+	publishedMu    sync.RWMutex
+	publishedCache publishedCacheEntry
+)
+
 func published(t *bolt.Tx, all bool) []Post {
+	if !all && !t.Writable() {
+		publishedMu.RLock()
+		c := publishedCache
+		publishedMu.RUnlock()
+		if c.owner == t.DB() && c.revision == t.ID() {
+			return slices.Clone(c.posts)
+		}
+	}
 	rows := scan[Post](t, "post:")
 	if !all {
 		rows = slices.DeleteFunc(rows, func(v Post) bool { return !v.Visible() })
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].DisplayDate() > rows[j].DisplayDate() })
+	if !all && !t.Writable() {
+		publishedMu.Lock()
+		if publishedCache.owner != t.DB() || t.ID() > publishedCache.revision {
+			publishedCache = publishedCacheEntry{owner: t.DB(), revision: t.ID(), posts: slices.Clone(rows)}
+		}
+		publishedMu.Unlock()
+	}
 	return rows
 }
 func growthPage(t *bolt.Tx, r *http.Request, p *Page) {

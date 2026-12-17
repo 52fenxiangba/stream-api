@@ -172,7 +172,7 @@ func input(a API, r *http.Request) (any, int) {
 	if a.ID == "qr" {
 		return picture(a.ID, q, nil)
 	}
-	return cached(a, q, func() (any, int) { return source(a, q) })
+	return cached(a, q, func() (any, int) { return sourceCtx(r.Context(), a, q) })
 }
 func today() string { return time.Now().In(zone).Format(time.DateOnly) }
 func reserve(t *bolt.Tx, r *http.Request, u User) error {
@@ -234,6 +234,12 @@ func call(w http.ResponseWriter, r *http.Request) {
 	var user User
 	mode := paymentMode(r)
 	var allowed bool
+	var releasePaid func()
+	defer func() {
+		if releasePaid != nil {
+			releasePaid()
+		}
+	}()
 	e := db.Update(func(t *bolt.Tx) error {
 		if settings(t).Maintenance {
 			return errMaintenance
@@ -253,7 +259,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if a.Fee > 0 {
-			allowed = authorizeCall(t, r, user, a, mode, false) == nil
+			releasePaid, allowed = reservePaidFlight(t, r, user, a, mode)
 		}
 		return reserve(t, r, user)
 	})
@@ -397,10 +403,12 @@ func (u User) LogDays() int {
 	return 7
 }
 func cleanExpired(t *bolt.Tx) error {
-	if read[string](t, "cleaned") == today() {
+	d := today()
+	if read[string](t, "cleaned") == d {
 		return nil
 	}
-	c := t.Bucket([]byte("site")).Cursor()
+	bucket := t.Bucket([]byte("site"))
+	c := bucket.Cursor()
 	var stale []string
 	var lastUser, cutoff string
 	for k, _ := c.Seek([]byte("usage:")); strings.HasPrefix(string(k), "usage:"); k, _ = c.Next() {
@@ -416,10 +424,26 @@ func cleanExpired(t *bolt.Tx) error {
 			stale = append(stale, string(k), "usage-total:"+parts[1]+":"+parts[2])
 		}
 	}
+	for k, raw := c.Seek([]byte("quota:ip:")); strings.HasPrefix(string(k), "quota:ip:"); k, raw = c.Next() {
+		var q struct{ Date string }
+		if json.Unmarshal(raw, &q) == nil && q.Date != "" && q.Date < d {
+			stale = append(stale, string(k))
+		}
+	}
+	keepCutoff := dateAgo(90)
+	for _, prefix := range []string{"buyer:", "alert:", "regions:"} {
+		for k, _ := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, _ = c.Next() {
+			rest := strings.TrimPrefix(string(k), prefix)
+			day, _, _ := strings.Cut(rest, ":")
+			if len(day) == 10 && day < keepCutoff {
+				stale = append(stale, string(k))
+			}
+		}
+	}
 	for _, k := range stale {
-		if e := t.Bucket([]byte("site")).Delete([]byte(k)); e != nil {
+		if e := bucket.Delete([]byte(k)); e != nil {
 			return e
 		}
 	}
-	return put(t, "cleaned", today())
+	return put(t, "cleaned", d)
 }

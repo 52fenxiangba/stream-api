@@ -1,3 +1,10 @@
+# 溪流 API v4.3.0 验证记录
+
+- 扩展 `hardening_test.go` 新增 `TestV430Optimizations`，覆盖异步 `trackPage` 缓冲与 `flushTraffic()` 批量落盘、付费接口 5 并发争用 1 次 `Trial` 内存预占（上游仅调用 1 次，1×200 + 4×402）、`/v1/` Cookie 跨站防刷、`cleanExpired` 清理过期 `quota:ip:*` 与 90 天前临时键并保留 `book:*`、动态响应 Gzip 中间件、超时未支付订单禁用过期活动赠金、`/captcha/new` 局部刷新以及 `/admin/apis` 服务端筛选与分页。
+- 全量 `go test -count=1 ./...`（7.044s）与 `go vet ./...` 通过；`node --check` 检查 `ui/site.js`、`ui/admin.js`、`sdk/stream.mjs` 通过。
+- Windows amd64（`dist/stream-api-v4.3.0.exe`）与 Linux amd64（`dist/stream-api-v4.3.0-linux-amd64`）编译通过；本机临时目录启停验证首页 Gzip 压缩、`/captcha/new`、`/v1/json` 与 `/admin/apis` 未登录重定向拦截均正常，进程与临时目录已清理。
+- 新增 `.github/workflows/ci.yml`（含 `go test -race -count=1 ./...` 及 Node/Python SDK 测试）；本机无 CGO/Python，`-race` 与 Python SDK 测试将在 GitHub Actions Linux Runner 上执行。
+
 # 溪流 API v4.2.0 验证记录
 
 - 新增 `hardening_test.go`（`TestHardeningPanicsAndDoS`、`TestHardeningToolCorrectness`、`TestHardeningSecurityAndFrontend`）覆盖 0 宽 JPEG 除零、resize 输出像素上限、半透明反预乘、Cron `TZ=` 切片越界、JSON 深层嵌套、验证码/会话隔离、审计日志截断清理、shareCard 缓存/ETag 304、XML 命名空间保留与幂等缩进、TOCSV/Unicode/假期/浮点容差/ISO 代码/跨年边界、CSP 响应头、登出清 Cookie、支付宝回调去 Query、禁用推广人返佣拦截、`isPublicIP` RFC 6890 过滤、`richText` 列表合并与 `findAPI` 缓存刷新。

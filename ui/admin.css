@@ -165,3 +165,4 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 #find-results a{display:block;padding:12px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
 .quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .quick button[data-tail]{width:auto;background:var(--soft);color:var(--accent);font-weight:500}
+main button.refresh-captcha{width:auto;background:var(--soft);color:var(--accent);justify-self:start;font-weight:500}

@@ -309,6 +309,9 @@ func maintenanceLoop(ctx context.Context) {
 				log.Print(e)
 			}
 			if e := db.Update(func(t *bolt.Tx) error {
+				if err := cleanExpired(t); err != nil {
+					return err
+				}
 				if err := archiveReports(t, trafficDate()); err != nil {
 					return err
 				}

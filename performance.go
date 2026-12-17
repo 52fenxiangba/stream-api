@@ -234,6 +234,94 @@ func performancePage(p *Page) {
 	p.CacheReads = cacheReads.Load()
 	p.CacheHits = cacheHits.Load()
 }
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		enc, q, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if enc != "gzip" {
+			continue
+		}
+		if q != "" {
+			n, _ := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(q), "q="), 64)
+			if n <= 0 {
+				continue
+			}
+		}
+		return true
+	}
+	return false
+}
+
+var gzipPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(nil, gzip.BestSpeed)
+		return w
+	},
+}
+
+type gzipResponse struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	wroteHeader bool
+	compressed  bool
+}
+
+func compressibleType(ct string) bool {
+	ct = strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
+	return strings.HasPrefix(ct, "text/") || ct == "application/json" || ct == "application/javascript" || ct == "application/xml" || ct == "image/svg+xml"
+}
+func (g *gzipResponse) start(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	h := g.Header()
+	if code != 204 && code != 304 && h.Get("Content-Encoding") == "" && compressibleType(h.Get("Content-Type")) {
+		h.Del("Content-Length")
+		h.Set("Content-Encoding", "gzip")
+		h.Add("Vary", "Accept-Encoding")
+		gz := gzipPool.Get().(*gzip.Writer)
+		gz.Reset(g.ResponseWriter)
+		g.gz = gz
+		g.compressed = true
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+func (g *gzipResponse) WriteHeader(code int) { g.start(code) }
+func (g *gzipResponse) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		if g.Header().Get("Content-Type") == "" {
+			g.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		g.start(200)
+	}
+	if g.compressed {
+		return g.gz.Write(p)
+	}
+	return g.ResponseWriter.Write(p)
+}
+func (g *gzipResponse) Flush() {
+	if g.compressed && g.gz != nil {
+		_ = g.gz.Flush()
+	}
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+func (g *gzipResponse) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+func (g *gzipResponse) Close() {
+	if g.compressed && g.gz != nil {
+		_ = g.gz.Close()
+		gzipPool.Put(g.gz)
+		g.gz = nil
+	}
+}
+func wrapGzip(w http.ResponseWriter, r *http.Request) (http.ResponseWriter, func()) {
+	if r.Method == "HEAD" || !acceptsGzip(r) {
+		return w, func() {}
+	}
+	gw := &gzipResponse{ResponseWriter: w}
+	return gw, gw.Close
+}
 func staticAsset(file string) http.HandlerFunc {
 	raw, err := files.ReadFile("ui/" + file)
 	if err != nil {
@@ -263,20 +351,9 @@ func staticAsset(file string) http.HandlerFunc {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		body := raw
-		for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-			enc, q, _ := strings.Cut(strings.TrimSpace(part), ";")
-			if enc != "gzip" {
-				continue
-			}
-			if q != "" {
-				n, _ := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(q), "q="), 64)
-				if n <= 0 {
-					continue
-				}
-			}
+		if acceptsGzip(r) {
 			body = buf.Bytes()
 			h.Set("Content-Encoding", "gzip")
-			break
 		}
 		h.Set("ETag", fmt.Sprintf(`"%s-%s-%d"`, file, releaseVersion, len(body)))
 		http.ServeContent(w, r, file, time.Time{}, bytes.NewReader(body))

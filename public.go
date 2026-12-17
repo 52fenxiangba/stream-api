@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var updated = "2026-12-17"
+var updated = "2026-12-18"
 
 func robots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
@@ -34,14 +34,18 @@ func remoteIP(r *http.Request) string {
 }
 func allowed(r *http.Request) bool {
 	search := strings.HasPrefix(r.URL.Path, "/search-hit/")
-	if !search && r.URL.Path != "/action" {
+	refresh := r.URL.Path == "/captcha/new"
+	if !search && !refresh && r.URL.Path != "/action" {
 		return true
 	}
 	ip := remoteIP(r)
+	limit := 20
 	if search {
 		ip = "search:" + ip
+	} else if refresh {
+		ip = "captcha:" + ip
+		limit = 30
 	}
-	limit := 20
 	mu.Lock()
 	defer mu.Unlock()
 	now := time.Now().Unix() / 60

@@ -2,16 +2,20 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -359,5 +363,216 @@ func TestHardeningSecurityAndFrontend(t *testing.T) {
 		return nil
 	}); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestV430Optimizations(t *testing.T) {
+	setup(t)
+
+	// 1. 异步 trackPage 缓冲与 flushTraffic 批量落盘
+	trafficAsync.Store(true)
+	defer func() {
+		_ = flushTraffic()
+		trafficAsync.Store(false)
+	}()
+	reqBot := httptest.NewRequest("GET", "/docs/json", nil)
+	reqBot.Header.Set("User-Agent", "Baiduspider")
+	trackPage(reqBot, Page{Path: "/docs/json", Item: API{ID: "json"}})
+	if e := db.View(func(tx *bolt.Tx) error {
+		if read[SpiderDay](tx, "spider:"+today()).Docs != 0 {
+			t.Fatal("expected async traffic not yet flushed")
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e := flushTraffic(); e != nil {
+		t.Fatal(e)
+	}
+	if e := db.View(func(tx *bolt.Tx) error {
+		if read[SpiderDay](tx, "spider:"+today()).Docs != 1 {
+			t.Fatal("expected spider count 1 after flush")
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+
+	// 2. 付费接口并发内存预占：5 并发争用 1 次 Trial，上游仅被真实调用 1 次
+	prevTransport := client.Transport
+	defer func() { client.Transport = prevTransport }()
+	var upstreamHits atomic.Int32
+	t.Setenv("ALLOWED_ENDPOINTS", "https://upstream.invalid/api")
+	client.Transport = fakeGateway(func(r *http.Request) (*http.Response, error) {
+		upstreamHits.Add(1)
+		time.Sleep(40 * time.Millisecond)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"val":"ok"}`))}, nil
+	})
+	if e := db.Update(func(tx *bolt.Tx) error {
+		items := definitions(tx)
+		items = append(items, API{
+			ID: "paid-flight", Name: "并发预占测试", Group: "开发工具", Desc: "测试",
+			Endpoint: "https://upstream.invalid/api", Param: "q", Field: "文本", Fee: 20,
+		})
+		if err := put(tx, "catalog", items); err != nil {
+			return err
+		}
+		return put(tx, "meter:paid-flight", Meter{Trials: 1, Balance: true})
+	}); e != nil {
+		t.Fatal(e)
+	}
+	m := routes()
+	var wg sync.WaitGroup
+	codes := make(chan int, 5)
+	for i := range 5 {
+		wg.Go(func() {
+			r := httptest.NewRequest("GET", fmt.Sprintf("/v1/paid-flight?q=item%d", i), nil)
+			r.Header.Set("X-API-Key", "test")
+			r.Header.Set("X-Use-Trial", "1")
+			w := httptest.NewRecorder()
+			m.ServeHTTP(w, r)
+			codes <- w.Code
+		})
+	}
+	wg.Wait()
+	close(codes)
+	okCount, payCount := 0, 0
+	for c := range codes {
+		if c == 200 {
+			okCount++
+		} else if c == 402 {
+			payCount++
+		}
+	}
+	if okCount != 1 || payCount != 4 || upstreamHits.Load() != 1 {
+		t.Fatalf("concurrent flight failed: ok=%d pay=%d upstreamHits=%d", okCount, payCount, upstreamHits.Load())
+	}
+
+	// 3. /v1/ 会话 Cookie 跨站防刷
+	sid := issue("session:alice:", 60)
+	defer lookup(sid, true)
+	if e := db.Update(func(tx *bolt.Tx) error {
+		items := definitions(tx)
+		for i := range items {
+			if items[i].ID == "batch" {
+				items[i].VIP = true
+			}
+		}
+		if err := put(tx, "catalog", items); err != nil {
+			return err
+		}
+		return saveUser(tx, User{Name: "alice", Key: "test", Until: time.Now().Unix() + 3600})
+	}); e != nil {
+		t.Fatal(e)
+	}
+	rNoDebug := httptest.NewRequest("GET", "/v1/batch?q=2", nil)
+	rNoDebug.AddCookie(&http.Cookie{Name: "stream", Value: sid})
+	wNoDebug := httptest.NewRecorder()
+	m.ServeHTTP(wNoDebug, rNoDebug)
+	if wNoDebug.Code != 403 {
+		t.Fatalf("cross-site cookie /v1/ expected 403, got %d", wNoDebug.Code)
+	}
+	rWithDebug := httptest.NewRequest("GET", "/v1/batch?q=2", nil)
+	rWithDebug.AddCookie(&http.Cookie{Name: "stream", Value: sid})
+	rWithDebug.Header.Set("X-Debug", "1")
+	wWithDebug := httptest.NewRecorder()
+	m.ServeHTTP(wWithDebug, rWithDebug)
+	if wWithDebug.Code != 200 {
+		t.Fatalf("same-origin X-Debug /v1/ expected 200, got %d", wWithDebug.Code)
+	}
+
+	// 4. cleanExpired 清理过期 quota:ip:* 与 90 天前临时键并保留当日键与 book:*
+	oldDay := dateAgo(95)
+	if e := db.Update(func(tx *bolt.Tx) error {
+		_ = put(tx, "cleaned", "")
+		_ = put(tx, "quota:ip:1.2.3.4", struct{ Date string }{Date: dateAgo(2)})
+		_ = put(tx, "buyer:"+oldDay+":alice", IncomeRank{Name: "alice", Amount: 10})
+		_ = put(tx, "alert:"+oldDay+":alice", true)
+		_ = put(tx, "regions:"+oldDay, map[string]int{"CN": 1})
+		_ = put(tx, "book:00000000000000000001", "keep")
+		if err := cleanExpired(tx); err != nil {
+			return err
+		}
+		if read[string](tx, "book:00000000000000000001") != "keep" {
+			t.Fatal("book key unexpectedly deleted")
+		}
+		if tx.Bucket([]byte("site")).Get([]byte("quota:ip:1.2.3.4")) != nil ||
+			tx.Bucket([]byte("site")).Get([]byte("buyer:"+oldDay+":alice")) != nil ||
+			tx.Bucket([]byte("site")).Get([]byte("regions:"+oldDay)) != nil {
+			t.Fatal("stale keys were not cleaned")
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+
+	// 5. 动态响应 Gzip 中间件与不二次压缩静态资源
+	rGz := httptest.NewRequest("GET", "/knowledge.json", nil)
+	rGz.Header.Set("Accept-Encoding", "gzip")
+	wGz := httptest.NewRecorder()
+	m.ServeHTTP(wGz, rGz)
+	if wGz.Code != 200 || wGz.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzip for /knowledge.json: code=%d enc=%q", wGz.Code, wGz.Header().Get("Content-Encoding"))
+	}
+	zr, err := gzip.NewReader(wGz.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := io.ReadAll(zr)
+	_ = zr.Close()
+	if err != nil || !strings.HasPrefix(string(plain), "[") {
+		t.Fatalf("invalid gunzipped body: %v", err)
+	}
+
+	// 6. 超过 30 分钟的旧待支付订单结算时不发放过期活动赠金
+	oldOrder := Order{
+		ID: "expired-bonus", Channel: "epay", Owner: "alice", Amount: 1000,
+		Kind: "充值", Bonus: 200, FirstOffer: 100,
+		Created: time.Now().In(zone).Add(-45 * time.Minute).Format(time.DateTime),
+	}
+	if e := db.Update(func(tx *bolt.Tx) error {
+		return put(tx, "order:"+oldOrder.ID, oldOrder)
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e := settle("epay", oldOrder.ID, "tr-expired", "10.00"); e != nil {
+		t.Fatal(e)
+	}
+	if e := db.View(func(tx *bolt.Tx) error {
+		if read[int](tx, "vip-credit:alice") != 0 {
+			t.Fatalf("expired order still credited bonus: %d", read[int](tx, "vip-credit:alice"))
+		}
+		return nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+
+	// 7. /captcha/new 返回有效新题与 token
+	wCap := httptest.NewRecorder()
+	m.ServeHTTP(wCap, httptest.NewRequest("GET", "/captcha/new", nil))
+	var capResp struct {
+		Token, Question string
+	}
+	if wCap.Code != 200 || json.Unmarshal(wCap.Body.Bytes(), &capResp) != nil || capResp.Token == "" || capResp.Question == "" {
+		t.Fatalf("/captcha/new failed: %d %s", wCap.Code, wCap.Body.String())
+	}
+	if lookup(capResp.Token, true) != "captcha:"+capResp.Question {
+		t.Fatal("invalid token returned by /captcha/new")
+	}
+
+	// 8. /admin/apis 服务端筛选与分页
+	adminSid := issue("session:admin:", 60)
+	defer lookup(adminSid, true)
+	if e := db.Update(func(tx *bolt.Tx) error {
+		return saveUser(tx, User{Name: "admin", Admin: true, Key: "admkey"})
+	}); e != nil {
+		t.Fatal(e)
+	}
+	rAdmin := httptest.NewRequest("GET", "/admin/apis?q=json&state=已开放&page=1", nil)
+	rAdmin.AddCookie(&http.Cookie{Name: "stream", Value: adminSid})
+	wAdmin := httptest.NewRecorder()
+	m.ServeHTTP(wAdmin, rAdmin)
+	if wAdmin.Code != 200 || !strings.Contains(wAdmin.Body.String(), "/v1/json") || !strings.Contains(wAdmin.Body.String(), "共 ") {
+		t.Fatalf("/admin/apis filter failed: %d", wAdmin.Code)
 	}
 }

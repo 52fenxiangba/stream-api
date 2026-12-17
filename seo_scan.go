@@ -84,11 +84,7 @@ func isPublicIP(ip net.IP) bool {
 	return true
 }
 
-func publicDial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil || port != "80" && port != "443" {
-		return nil, fmt.Errorf("非标准地址")
-	}
+func publicDialPort(ctx context.Context, host, port string) (net.Conn, error) {
 	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
 	if err != nil {
 		return nil, err
@@ -101,6 +97,14 @@ func publicDial(ctx context.Context, network, address string) (net.Conn, error) 
 		return dialer.DialContext(ctx, "tcp4", net.JoinHostPort(ip.String(), port))
 	}
 	return nil, fmt.Errorf("无公网地址")
+}
+
+func publicDial(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || port != "80" && port != "443" {
+		return nil, fmt.Errorf("非标准地址")
+	}
+	return publicDialPort(ctx, host, port)
 }
 func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport {
 	s := SEOReport{Pages: len(pages), CheckedExternal: external}

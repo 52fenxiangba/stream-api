@@ -241,6 +241,7 @@ func main() {
 	startLoop("aiLoop", aiLoop)
 	startLoop("sendNotices", sendNotices)
 	startLoop("maintenanceLoop", maintenanceLoop)
+	startLoop("trafficLoop", trafficLoop)
 	if hookURL() != "" {
 		startLoop("sendAlerts", sendAlerts)
 	}
@@ -289,6 +290,7 @@ func routes() http.Handler {
 }
 func siteMux() *http.ServeMux {
 	m := http.NewServeMux()
+	m.HandleFunc("GET /captcha/new", refreshCaptcha)
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
 	for _, path := range []string{"/recover", "/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
@@ -363,10 +365,14 @@ func protected(m *http.ServeMux) http.Handler {
 		}
 		if r.Method == "GET" || r.Method == "HEAD" {
 			if _, pattern := m.Handler(r); pattern == "" {
-				notFound(w, r)
+				gw, closeGzip := wrapGzip(w, r)
+				defer closeGzip()
+				notFound(gw, r)
 				return
 			}
 		}
-		m.ServeHTTP(w, r)
+		gw, closeGzip := wrapGzip(w, r)
+		defer closeGzip()
+		m.ServeHTTP(gw, r)
 	})
 }

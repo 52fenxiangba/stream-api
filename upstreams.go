@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"net/http"
@@ -124,7 +125,8 @@ func saveSources(t *bolt.Tx, r *http.Request) error {
 	}
 	return bad
 }
-func routed(a API, q string) (any, int) {
+func routed(a API, q string) (any, int) { return routedCtx(context.Background(), a, q) }
+func routedCtx(ctx context.Context, a API, q string) (any, int) {
 	deadline := time.Now().Add(12 * time.Second)
 	timeout := a.Routing.Timeout
 	if timeout == 0 {
@@ -158,7 +160,7 @@ func routed(a API, q string) (any, int) {
 			}
 			endpoint := o.Endpoint + "?" + url.Values{o.Param: {q}}.Encode()
 			start := time.Now()
-			data, status = fetchJSON(c, endpoint, "", env(token), o.Field, "", nil)
+			data, status = fetchJSONCtx(ctx, c, endpoint, "", env(token), o.Field, "", nil)
 			sourceLock.Lock()
 			v := sourceStats[k]
 			v.Calls++

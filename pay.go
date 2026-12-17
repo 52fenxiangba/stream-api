@@ -339,6 +339,12 @@ func settle(c, id, trade, amount string) error {
 			if u.Name == "" {
 				return invalid
 			}
+			if o.Created != "" {
+				if created, err := time.ParseInLocation(time.DateTime, o.Created, zone); err == nil && time.Since(created) > 30*time.Minute {
+					o.Bonus = 0
+					o.FirstOffer = 0
+				}
+			}
 			if e := o.credit(t); e != nil {
 				return e
 			}

@@ -239,8 +239,10 @@ func current(t *bolt.Tx, r *http.Request) User {
 	var name, rev string
 	if usingKey {
 		name = read[string](t, "key:"+k)
-	} else if session, ok := strings.CutPrefix(lookup(cookie(r), false), "session:"); ok {
-		name, rev, _ = strings.Cut(session, ":")
+	} else if !strings.HasPrefix(r.URL.Path, "/v1/") || r.Header.Get("X-Debug") == "1" || r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+		if session, ok := strings.CutPrefix(lookup(cookie(r), false), "session:"); ok {
+			name, rev, _ = strings.Cut(session, ":")
+		}
 	}
 	u := read[User](t, "user:"+name)
 	if usingKey && !u.Allows(k) {
@@ -252,6 +254,21 @@ func current(t *bolt.Tx, r *http.Request) User {
 	return u
 }
 func challenge(p *Page) { p.Question = captcha.NewLen(5); p.Token = issue("captcha:"+p.Question, 300) }
+func refreshCaptcha(w http.ResponseWriter, r *http.Request) {
+	p := Page{}
+	challenge(&p)
+	if p.Token == "" {
+		http.Error(w, "服务繁忙", 503)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Robots-Tag", "noindex")
+	_ = json.NewEncoder(w).Encode(struct {
+		Token    string `json:"token"`
+		Question string `json:"question"`
+	}{p.Token, p.Question})
+}
 func hash(pass, salt string) string {
 	h, e := pbkdf2.Key(sha256.New, pass, []byte(salt), 600000, 32)
 	if e != nil {

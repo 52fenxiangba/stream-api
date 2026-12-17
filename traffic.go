@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
@@ -9,6 +10,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -62,6 +65,144 @@ func trafficOn(t *bolt.Tx, d time.Time) trafficDay {
 	return v
 }
 func trafficDate() time.Time { d, _ := time.Parse(time.DateOnly, today()); return d }
+type trafficDelta struct {
+	day      time.Time
+	spider   map[string]SpiderDay
+	crawled  map[string]int
+	robots   map[string]int
+	sources  map[string]int
+	landings map[string]int
+	ai       int
+	visits   int
+}
+
+var (
+	trafficAsync atomic.Bool
+	trafficMu    sync.Mutex
+	trafficBuf   = map[string]*trafficDelta{}
+)
+
+func recordDelta(delta *trafficDelta, p Page, bot, ref string) {
+	if bot == "百度" || bot == "必应" || bot == "谷歌" {
+		sk := "spider:" + delta.day.Format(time.DateOnly)
+		if bot != "百度" {
+			sk = bot + sk
+		}
+		if delta.spider == nil {
+			delta.spider = map[string]SpiderDay{}
+		}
+		s := delta.spider[sk]
+		switch {
+		case p.Path == "/":
+			s.Home++
+		case p.Item.ID != "":
+			s.Docs++
+		default:
+			s.Other++
+		}
+		delta.spider[sk] = s
+		path, _, _ := strings.Cut(p.Path, "?")
+		key := bot + " · " + path
+		if delta.crawled == nil {
+			delta.crawled = map[string]int{}
+		}
+		if len(path) <= 256 && (len(delta.crawled) < 500 || delta.crawled[key] > 0) {
+			delta.crawled[key]++
+		}
+	} else if bot != "" {
+		delta.ai++
+		if delta.robots == nil {
+			delta.robots = map[string]int{}
+		}
+		delta.robots[bot]++
+	} else {
+		delta.visits++
+		if delta.sources == nil {
+			delta.sources = map[string]int{}
+		}
+		if delta.landings == nil {
+			delta.landings = map[string]int{}
+		}
+		delta.sources[ref]++
+		if len(delta.landings) < 500 || delta.landings[p.Path] > 0 {
+			delta.landings[p.Path]++
+		}
+	}
+}
+func applyTrafficDelta(t *bolt.Tx, delta *trafficDelta) error {
+	for sk, inc := range delta.spider {
+		s := read[SpiderDay](t, sk)
+		s.Home += inc.Home
+		s.Docs += inc.Docs
+		s.Other += inc.Other
+		if err := put(t, sk, s); err != nil {
+			return err
+		}
+	}
+	v := trafficOn(t, delta.day)
+	if len(delta.crawled) > 0 {
+		if v.Crawled == nil {
+			v.Crawled = map[string]int{}
+		}
+		for k, n := range delta.crawled {
+			if len(v.Crawled) >= 500 && v.Crawled[k] == 0 {
+				continue
+			}
+			v.Crawled[k] += n
+		}
+	}
+	v.AI += delta.ai
+	for k, n := range delta.robots {
+		v.Robots[k] += n
+	}
+	v.Visits += delta.visits
+	for k, n := range delta.sources {
+		v.Sources[k] += n
+	}
+	for k, n := range delta.landings {
+		v.Landings[k] += n
+	}
+	return put(t, trafficKey(delta.day), v)
+}
+func flushTraffic() error {
+	trafficMu.Lock()
+	if len(trafficBuf) == 0 {
+		trafficMu.Unlock()
+		return nil
+	}
+	pending := trafficBuf
+	trafficBuf = map[string]*trafficDelta{}
+	trafficMu.Unlock()
+	return db.Update(func(t *bolt.Tx) error {
+		for _, delta := range pending {
+			if err := applyTrafficDelta(t, delta); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+func trafficLoop(ctx context.Context) {
+	trafficAsync.Store(true)
+	defer func() {
+		if err := flushTraffic(); err != nil {
+			log.Print(err)
+		}
+		trafficAsync.Store(false)
+	}()
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := flushTraffic(); err != nil {
+				log.Print(err)
+			}
+		}
+	}
+}
 func trackPage(r *http.Request, p Page) {
 	if r.Method != "GET" {
 		return
@@ -74,31 +215,23 @@ func trackPage(r *http.Request, p Page) {
 			return
 		}
 	}
-	if err := db.Update(func(t *bolt.Tx) error {
-		d := trafficDate()
-		v := trafficOn(t, d)
-		if bot == "百度" || bot == "必应" || bot == "谷歌" {
-			if err := spiderVisit(t, p, bot); err != nil {
-				return err
-			}
-			path, _, _ := strings.Cut(p.Path, "?")
-			key := bot + " · " + path
-			if v.Crawled == nil {
-				v.Crawled = map[string]int{}
-			}
-			if len(path) > 256 || len(v.Crawled) >= 500 && v.Crawled[key] == 0 {
-				return nil
-			}
-			v.Crawled[key]++
-		} else if bot != "" {
-			v.AI++
-			v.Robots[bot]++
-		} else {
-			v.Visits++
-			v.Sources[ref]++
-			v.Landings[p.Path]++
+	d := trafficDate()
+	if trafficAsync.Load() {
+		dayKey := d.Format(time.DateOnly)
+		trafficMu.Lock()
+		delta := trafficBuf[dayKey]
+		if delta == nil {
+			delta = &trafficDelta{day: d}
+			trafficBuf[dayKey] = delta
 		}
-		return put(t, trafficKey(d), v)
+		recordDelta(delta, p, bot, ref)
+		trafficMu.Unlock()
+		return
+	}
+	delta := &trafficDelta{day: d}
+	recordDelta(delta, p, bot, ref)
+	if err := db.Update(func(t *bolt.Tx) error {
+		return applyTrafficDelta(t, delta)
 	}); err != nil {
 		log.Print(err)
 	}

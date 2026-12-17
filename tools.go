@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha512"
 	"encoding/base32"
@@ -127,7 +128,8 @@ var sayings = []string{"路虽远，行则将至。", "学而时习之，不亦�
 var poems = []string{"王维《山居秋暝》 · 明月松间照，清泉石上流。", "李白《独坐敬亭山》 · 相看两不厌，只有敬亭山。", "杜甫《春夜喜雨》 · 随风潜入夜，润物细无声。", "孟浩然《春晓》 · 夜来风雨声，花落知多少。", "苏轼《饮湖上初晴后雨》 · 水光潋滟晴方好，山色空蒙雨亦奇。"}
 var idioms = map[string]string{"水到渠成": "条件成熟后自然成功。", "厚积薄发": "长期积累后逐步展现成果。", "持之以恒": "长久坚持下去。", "精益求精": "已经很好，仍力求更好。", "举一反三": "从一例推知同类事理。", "循序渐进": "依照次序逐步深入。", "画龙点睛": "在关键处点明主旨。", "一丝不苟": "做事认真细致。", "实事求是": "从实际情况出发探求规律。", "开卷有益": "读书能有所收获。"}
 
-func tools(id, q string) (any, int) {
+func tools(id, q string) (any, int) { return toolsCtx(context.Background(), id, q) }
+func toolsCtx(ctx context.Context, id, q string) (any, int) {
 	now := time.Now().In(zone)
 	switch id {
 	case "hex":
@@ -275,7 +277,7 @@ func tools(id, q string) (any, int) {
 		}
 		return map[string]any{"name": "常规日历", "work": d.Weekday() != 0 && d.Weekday() != 6}, 200
 	default:
-		return run(id, q)
+		return runCtx(ctx, id, q)
 	}
 	return "参数格式有误，请参考文档", 400
 }

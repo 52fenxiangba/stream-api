@@ -37,7 +37,7 @@ for(const [input,items] of [['#route-search','#route-list details'],['#filterUse
  }
  let filterTimer
  el.oninput=()=>{clearTimeout(filterTimer);filterTimer=setTimeout(runFilter,100)}
- if(stateSelect)stateSelect.onchange=runFilter
+ if(stateSelect)stateSelect.onchange=()=>stateSelect.form?stateSelect.form.submit():runFilter()
  runFilter()
 }
 for(const d of document.querySelectorAll('#adminAPIs details'))d.name='edit'
@@ -319,3 +319,26 @@ if(findQuery){
   },220)
  }
 }
+async function reloadAdminCaptcha(focusInput){
+ try{
+  const res=await fetch('/captcha/new',{credentials:'omit',signal:AbortSignal.timeout(8000)})
+  if(!res.ok)return
+  const {token,question}=await res.json()
+  for(const el of document.querySelectorAll('input[name="token"]'))el.value=token
+  for(const img of document.querySelectorAll('img[src^="/captcha/"]'))img.src='/captcha/'+question+'.png'
+  for(const a of document.querySelectorAll('a[href^="/captcha/"]'))a.href='/captcha/'+question+'.wav'
+  for(const ans of document.querySelectorAll('input[name="answer"]'))ans.value=''
+  focusInput?.focus()
+ }catch{}
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('[data-refresh-captcha]')
+ const img=e.target.closest('img[src^="/captcha/"]')
+ if(!btn&&!img)return
+ const form=e.target.closest('form')
+ reloadAdminCaptcha(form?.querySelector('input[name="answer"]'))
+})
+document.addEventListener('submit',e=>{
+ const op=e.submitter?.value||e.target.querySelector('button[name="op"]')?.value
+ if(['cards','backup','export'].includes(op))setTimeout(()=>reloadAdminCaptcha(null),1200)
+})

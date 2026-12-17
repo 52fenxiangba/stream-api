@@ -1,13 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"math/big"
-	"net"
 	"net/http"
 	"net/mail"
 	"net/smtp"
@@ -117,14 +117,22 @@ func deliverMessage(to, subject, body string) error {
 	if host == "" || user == "" || pass == "" || from == "" {
 		return fmt.Errorf("邮件配置不完整")
 	}
-	conn, e := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", net.JoinHostPort(host, "465"), &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	rawConn, e := publicDialPort(ctx, host, "465")
+	cancel()
 	if e != nil {
 		return e
 	}
-	defer conn.Close()
+	conn := tls.Client(rawConn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 	if e = conn.SetDeadline(time.Now().Add(8 * time.Second)); e != nil {
+		_ = rawConn.Close()
 		return e
 	}
+	if e = conn.HandshakeContext(context.Background()); e != nil {
+		_ = conn.Close()
+		return e
+	}
+	defer conn.Close()
 	c, e := smtp.NewClient(conn, host)
 	if e != nil {
 		return e

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -10,7 +11,6 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"io"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -83,8 +83,8 @@ func drainAndClose(rc io.ReadCloser) {
 }
 
 var defaultTransport = &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
-	DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	Proxy:                 nil,
+	DialContext:           publicDial,
 	ForceAttemptHTTP2:     true,
 	MaxIdleConns:          128,
 	MaxIdleConnsPerHost:   32,
@@ -95,7 +95,8 @@ var defaultTransport = &http.Transport{
 
 var client = http.Client{Timeout: 6 * time.Second, Transport: defaultTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func run(id, q string) (any, int) {
+func run(id, q string) (any, int) { return runCtx(context.Background(), id, q) }
+func runCtx(ctx context.Context, id, q string) (any, int) {
 	if len(q) > 4096 || q == "" && id != "time" && id != "uuid" {
 		return "请提供 1–4096 字节的 q 参数", 400
 	}
@@ -112,7 +113,11 @@ func run(id, q string) (any, int) {
 		} else if !npmPkgRE.MatchString(q) {
 			break
 		}
-		res, err := client.Get(endpoint)
+		req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+		if err != nil {
+			return "上游服务暂不可用", 502
+		}
+		res, err := client.Do(req)
 		if err == nil {
 			defer drainAndClose(res.Body)
 			if res.StatusCode == 404 {
@@ -133,7 +138,11 @@ func run(id, q string) (any, int) {
 		if !currencyRE.MatchString(q) || q == "CNY" {
 			break
 		}
-		r, e := client.Get("https://api.frankfurter.dev/v2/rate/" + q + "/CNY")
+		req, e := http.NewRequestWithContext(ctx, "GET", "https://api.frankfurter.dev/v2/rate/"+q+"/CNY", nil)
+		if e != nil {
+			return "汇率服务暂不可用", 502
+		}
+		r, e := client.Do(req)
 		if e == nil {
 			defer drainAndClose(r.Body)
 			var v struct {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"net/http"
@@ -52,15 +53,26 @@ func homepage(t *bolt.Tx, p *Page) {
 		}
 	}
 	day := today()
+	visibleNames := make(map[string]string, len(p.Items))
 	for _, a := range p.Items {
 		if a.NoIndex {
 			continue
 		}
+		visibleNames[a.ID] = a.Name
 		if a.trendDay == day && a.growth > 0 {
 			p.Rising = append(p.Rising, RankRow{ID: a.ID, Name: a.Name, Count: a.growth})
 		}
-		if entries := read[[]string](t, "changes:"+a.ID); len(entries) > 0 {
-			p.Updates = append(p.Updates, RankRow{ID: a.ID, Name: entries[0] + " · " + a.Name})
+	}
+	c := t.Bucket([]byte("site")).Cursor()
+	for k, raw := c.Seek([]byte("changes:")); strings.HasPrefix(string(k), "changes:"); k, raw = c.Next() {
+		id := strings.TrimPrefix(string(k), "changes:")
+		name := visibleNames[id]
+		if name == "" {
+			continue
+		}
+		var entries []string
+		if json.Unmarshal(raw, &entries) == nil && len(entries) > 0 {
+			p.Updates = append(p.Updates, RankRow{ID: id, Name: entries[0] + " · " + name})
 		}
 	}
 	sort.SliceStable(p.Rising, func(i, j int) bool { return p.Rising[i].Count > p.Rising[j].Count })

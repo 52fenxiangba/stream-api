@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -96,6 +97,73 @@ func paymentMode(r *http.Request) string {
 }
 
 var errPayment = fmt.Errorf("请检查计费方式、授权有效期、余额或剩余次数")
+
+var (
+	paidFlightMu      sync.Mutex
+	paidFlightCounts  = map[string]int{}
+	paidFlightBalance = map[string]int{}
+)
+
+// reservePaidFlight 在首次事务中对在途并发收费请求进行内存预占，避免高并发触发重复上游调用。
+func reservePaidFlight(t *bolt.Tx, r *http.Request, u User, a API, mode string) (func(), bool) {
+	if authorizeCall(t, r, u, a, mode, false) != nil {
+		return nil, false
+	}
+	switch mode {
+	case "Pass":
+		return func() {}, true
+	case "Pack", "Trial":
+		k := u.Name + ":" + a.ID
+		var avail int
+		if mode == "Pack" {
+			avail = read[int](t, "pack:"+k)
+		} else {
+			avail = read[Meter](t, "meter:"+a.ID).Trials - read[int](t, "trial:"+k)
+		}
+		fk := mode + ":" + k
+		paidFlightMu.Lock()
+		if paidFlightCounts[fk] >= avail {
+			paidFlightMu.Unlock()
+			return nil, false
+		}
+		paidFlightCounts[fk]++
+		paidFlightMu.Unlock()
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				paidFlightMu.Lock()
+				if paidFlightCounts[fk] <= 1 {
+					delete(paidFlightCounts, fk)
+				} else {
+					paidFlightCounts[fk]--
+				}
+				paidFlightMu.Unlock()
+			})
+		}, true
+	case "Balance":
+		paidFlightMu.Lock()
+		if paidFlightBalance[u.Name]+a.Fee > u.Balance {
+			paidFlightMu.Unlock()
+			return nil, false
+		}
+		paidFlightBalance[u.Name] += a.Fee
+		paidFlightMu.Unlock()
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				paidFlightMu.Lock()
+				if paidFlightBalance[u.Name] <= a.Fee {
+					delete(paidFlightBalance, u.Name)
+				} else {
+					paidFlightBalance[u.Name] -= a.Fee
+				}
+				paidFlightMu.Unlock()
+			})
+		}, true
+	default:
+		return nil, false
+	}
+}
 
 // Both the preflight and the commit use the same checks, with fresh account data.
 func authorizeCall(t *bolt.Tx, r *http.Request, u User, a API, mode string, commit bool) error {

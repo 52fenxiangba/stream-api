@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"net/http"
@@ -80,12 +81,34 @@ func commercePage(t *bolt.Tx, p *Page) {
 		p.TodaySpent = read[IncomeRank](t, "buyer:"+today()+":"+n).Amount
 		p.Messages = read[[]string](t, "mail:"+n)
 		p.Earnings = read[int](t, "earn:"+n)
+		nameByID := make(map[string]string, len(p.Items))
 		for _, a := range p.Items {
-			if end := passEnd(t, n, a.ID); end != "" {
-				p.Packs = append(p.Packs, a.Name+" · 独立授权至 "+end)
+			nameByID[a.ID] = a.Name
+		}
+		c := t.Bucket([]byte("site")).Cursor()
+		passPrefix := "pass:" + n + ":"
+		nowUnix := time.Now().Unix()
+		for k, raw := c.Seek([]byte(passPrefix)); strings.HasPrefix(string(k), passPrefix); k, raw = c.Next() {
+			id := strings.TrimPrefix(string(k), passPrefix)
+			name := nameByID[id]
+			if name == "" {
+				continue
 			}
-			if count := read[int](t, packKey(n, a.ID)); count > 0 {
-				p.Packs = append(p.Packs, fmt.Sprintf("%s · %d 次", a.Name, count))
+			var until int64
+			if json.Unmarshal(raw, &until) == nil && until > nowUnix {
+				p.Packs = append(p.Packs, name+" · 独立授权至 "+time.Unix(until, 0).In(zone).Format("2006-01-02 15:04"))
+			}
+		}
+		packPrefix := "pack:" + n + ":"
+		for k, raw := c.Seek([]byte(packPrefix)); strings.HasPrefix(string(k), packPrefix); k, raw = c.Next() {
+			id := strings.TrimPrefix(string(k), packPrefix)
+			name := nameByID[id]
+			if name == "" {
+				continue
+			}
+			var count int
+			if json.Unmarshal(raw, &count) == nil && count > 0 {
+				p.Packs = append(p.Packs, fmt.Sprintf("%s · %d 次", name, count))
 			}
 		}
 	}

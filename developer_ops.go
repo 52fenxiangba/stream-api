@@ -74,10 +74,21 @@ func developerOps(t *bolt.Tx, p *Page) {
 			p.LiveEntries++
 		}
 	}
-	for _, a := range pageCatalog(t).items {
-		if read[string](t, "author:"+a.ID) != n {
-			continue
+	authored := p.Published
+	if len(authored) == 0 {
+		snap := pageCatalog(t)
+		c := t.Bucket([]byte("site")).Cursor()
+		for k, raw := c.Seek([]byte("author:")); strings.HasPrefix(string(k), "author:"); k, raw = c.Next() {
+			var owner string
+			if json.Unmarshal(raw, &owner) == nil && owner == n {
+				id := strings.TrimPrefix(string(k), "author:")
+				if idx, ok := snap.lookup[id]; ok {
+					authored = append(authored, snap.items[idx])
+				}
+			}
 		}
+	}
+	for _, a := range authored {
 		v := read[ProductIncome](t, "product-income:"+n+":"+a.ID)
 		v.ID, v.Name, v.State = a.ID, a.Name, a.State()
 

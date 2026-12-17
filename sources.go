@@ -175,20 +175,27 @@ func init() {
 }
 
 func siteData(id, q string) (any, int) {
+	return siteDataCtx(context.Background(), id, q)
+}
+func siteDataCtx(ctx context.Context, id, q string) (any, int) {
 	if !domainRE.MatchString(q) || !trusted("SITE_DOMAINS", q) {
 		return "仅支持站长已授权的域名", 400
 	}
 	if id == "dns" {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		dctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
-		ips, e := net.DefaultResolver.LookupHost(ctx, q)
+		ips, e := net.DefaultResolver.LookupHost(dctx, q)
 		if e != nil {
 			return "域名解析失败", 502
 		}
-		alias, _ := net.DefaultResolver.LookupCNAME(ctx, q)
+		alias, _ := net.DefaultResolver.LookupCNAME(dctx, q)
 		return map[string]any{"addresses": ips, "canonical": alias}, 200
 	}
-	res, e := client.Get("https://" + q + "/")
+	req, e := http.NewRequestWithContext(ctx, "GET", "https://"+q+"/", nil)
+	if e != nil {
+		return "HTTPS 请求失败", 502
+	}
+	res, e := client.Do(req)
 	if e != nil {
 		return "HTTPS 请求失败", 502
 	}
@@ -236,19 +243,20 @@ func siteData(id, q string) (any, int) {
 	}
 	return map[string]string{"title": title, "description": desc}, 200
 }
-func source(a API, q string) (any, int) {
+func source(a API, q string) (any, int) { return sourceCtx(context.Background(), a, q) }
+func sourceCtx(ctx context.Context, a API, q string) (any, int) {
 	if missing(a) {
 		return "本站尚未配置该数据源", 503
 	}
 	var endpoint, alternate string
 	var fields []string
 	if a.Endpoint != "" {
-		return routed(a, q)
+		return routedCtx(ctx, a, q)
 	}
 	{
 		switch a.ID {
 		case "ssl", "title", "favicon", "dns":
-			return siteData(a.ID, q)
+			return siteDataCtx(ctx, a.ID, q)
 		case "whois":
 			if !domainRE.MatchString(q) || strings.Count(q, ".") != 1 || !(strings.HasSuffix(q, ".com") || strings.HasSuffix(q, ".net")) {
 				return "仅支持 .com 和 .net 二级域名", 400
@@ -323,13 +331,13 @@ func source(a API, q string) (any, int) {
 			if fn, ok := localDispatch[a.ID]; ok {
 				return fn(q)
 			}
-			return tools(a.ID, q)
+			return toolsCtx(ctx, a.ID, q)
 		}
 	}
 	if a.ID == "history" {
 		c := client
 		c.Timeout = 4 * time.Second
-		v, s := fetchJSON(c, endpoint, alternate, "", "", a.ID, fields)
+		v, s := fetchJSONCtx(ctx, c, endpoint, alternate, "", "", a.ID, fields)
 		if s == 200 {
 			return v, s
 		}
@@ -338,19 +346,22 @@ func source(a API, q string) (any, int) {
 	if a.ID == "whois" || a.ID == "gomod" && alternate != "" {
 		c := client
 		c.Timeout = 5 * time.Second
-		data, status := fetchJSON(c, endpoint, "", "", "", a.ID, fields)
+		data, status := fetchJSONCtx(ctx, c, endpoint, "", "", "", a.ID, fields)
 		if status != 502 {
 			return data, status
 		}
 		if alternate == "" {
 			alternate = endpoint
 		}
-		return fetchJSON(c, alternate, "", "", "", a.ID, fields)
+		return fetchJSONCtx(ctx, c, alternate, "", "", "", a.ID, fields)
 	}
-	return fetchJSON(client, endpoint, alternate, "", "", a.ID, fields)
+	return fetchJSONCtx(ctx, client, endpoint, alternate, "", "", a.ID, fields)
 }
 func fetchJSON(client http.Client, endpoint, alternate, token, path, id string, fields []string) (any, int) {
-	req, e := http.NewRequest("GET", endpoint, nil)
+	return fetchJSONCtx(context.Background(), client, endpoint, alternate, token, path, id, fields)
+}
+func fetchJSONCtx(ctx context.Context, client http.Client, endpoint, alternate, token, path, id string, fields []string) (any, int) {
+	req, e := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if e != nil {
 		return "数据源配置错误", 503
 	}
@@ -363,7 +374,7 @@ func fetchJSON(client http.Client, endpoint, alternate, token, path, id string, 
 		if res != nil {
 			drainAndClose(res.Body)
 		}
-		fallback, err := http.NewRequest("GET", alternate, nil)
+		fallback, err := http.NewRequestWithContext(ctx, "GET", alternate, nil)
 		if err != nil {
 			return "备用源配置错误", 503
 		}

@@ -318,7 +318,7 @@ body:has(.console-dialog[open]){overflow:hidden}
 @media(min-width:900px){.docs:has(.debugger){grid-template-columns:minmax(0,1.16fr) minmax(350px,.84fr)}.docs>.debugger{position:sticky;top:16px;max-height:calc(100dvh - 32px);overscroll-behavior:contain}.docs>.debugger .console-head{position:sticky;top:0;background:var(--panel);padding-block:8px;z-index:1}}
 @media(max-width:680px){.signal #recent-searches{max-width:100%}.console-dialog{width:100%;height:100dvh;max-height:100dvh;border-radius:0}.console-head{position:sticky;top:0;z-index:2;padding:12px 0;background:var(--panel)}.console-dialog .debugger{padding-bottom:calc(24px + env(safe-area-inset-bottom))}#search,#topic-query,.post-tools input{font-size:16px}.filters button{min-height:44px}#library .star{width:44px;height:44px}.shortnav a{min-height:46px}}
 body[data-tone=dark] :is(input,textarea,select,dialog){color:var(--text);background-color:var(--panel);border-color:var(--line)}
-body[data-tone=dark] :is(button,.button):not(.star):not(#expand-console):not([type=reset]):not(.filters button):not(.choices button):not(#recent-searches button):not(.api-path button):not(#tone):not([data-copy]):not(#random):not(#traces button){color:#081828;background:var(--accent)}
+body[data-tone=dark] :is(button,.button):not(.star):not(#expand-console):not([type=reset]):not(.filters button):not(.choices button):not(#recent-searches button):not(.api-path button):not(#tone):not([data-copy]):not(#random):not(#traces button):not(.refresh-captcha){color:#081828;background:var(--accent)}
 body[data-tone=dark] :is(.card,.debugger,.reading,.api-intro,.topic-head){border-color:var(--line)}
 body[data-tone=dark] :is(input,textarea)::placeholder{color:var(--secondary);opacity:1}
 body[data-tone=dark] pre{color:#e1efff;background:#09131f}
@@ -472,6 +472,7 @@ body[data-theme=violet][data-tone=dark]{--bg:#100f20;--panel:#1c1931;--text:#fbf
  .related-grid p{margin:6px 0}
 }
 
+.refresh-captcha{width:auto;background:var(--wash);color:var(--accent);margin:0 10px 8px 0;padding:8px 14px;font-size:14px}
 @media(min-width:721px){.explore .quick[data-module]{grid-column:1}}
 @media(min-width:801px){:is(.harbor,.violet) .startlinks{justify-content:flex-start}}
 @media(max-width:800px){.harbor .hero p{background:#d5f4ff;width:fit-content;max-width:100%;padding:3px 6px 3px 0;border-radius:4px}.harbor .hero h1{max-width:64%}}
