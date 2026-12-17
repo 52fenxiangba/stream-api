@@ -283,18 +283,7 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		return put(t, "theme", f("theme"))
 	case "import":
-		var batch []Listing
-		d := json.NewDecoder(strings.NewReader(f("data")))
-		d.DisallowUnknownFields()
-		if !json.Valid([]byte(f("data"))) || d.Decode(&batch) != nil || len(batch) < 1 || len(batch) > 50 {
-			return fmt.Errorf("请粘贴 1 至 50 条接口配置的 JSON 数组")
-		}
-		for i, l := range batch {
-			if e := publish(t, l, ""); e != nil {
-				return fmt.Errorf("第 %d 条未通过，整批未写入：%w", i+1, e)
-			}
-		}
-		return nil
+		return importBatch(t, f("data"))
 	}
 	return invalid
 }
@@ -394,11 +383,12 @@ func builtin(id string) bool {
 }
 func categoryURL(g string) string { return "/category/" + url.PathEscape(g) }
 func exportListings(w http.ResponseWriter) {
-	out := []Listing{}
+	out := []TransferAPI{}
 	db.View(func(t *bolt.Tx) error {
 		for _, a := range definitions(t) {
 			if a.Endpoint != "" && !builtin(a.ID) {
-				out = append(out, Listing{a.VIP, a.Off, a.NoIndex, a.ID, a.Name, a.Group, a.Desc, a.Endpoint, a.Param, a.FieldPath, a.Sample, a.Field, a.TTL})
+				out = append(out, transferAPI(a))
+
 			}
 		}
 		return nil

@@ -10,6 +10,7 @@ import (
 )
 
 type Meter struct {
+	Off10, Off100      int
 	Trials, Pass, Cost int
 	Balance            bool
 }
@@ -179,6 +180,9 @@ func chargeAPI(t *bolt.Tx, u User, a API, cost int, label string) error {
 		return e
 	}
 	if share := cost * a.Share / 100; owner != "" && share > 0 {
+		if err := creditProduct(t, owner, id, share); err != nil {
+			return err
+		}
 		key := "revenue:" + today()
 		v := read[Revenue](t, key)
 		v.Shares += share

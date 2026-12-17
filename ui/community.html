@@ -1,7 +1,9 @@
 {{define "developer"}}
-<a href="/member">← 会员中心</a><h1>开发者控制台</h1>{{template "studio" .}}{{template "verification" .}}
+<a href="/member">← 会员中心</a><h1>开发者控制台</h1>
+<article class="creator-summary"><h2>我的接口 · {{len .ProductEarnings}}</h2><p><a href="#my-entries">待审核 {{.PendingEntries}}　已退回 {{.ReturnedEntries}}　已上线 {{.LiveEntries}}</a>　<a href="#submit-api">提交接口 →</a></p>
+{{range .ProductEarnings}}<div class="earning-row">{{if eq .State "已开放"}}<a href="/docs/{{.ID}}">{{.Name}}</a>{{else}}<b>{{.Name}}</b>{{end}}<span>{{.State}}</span><span>{{.Orders}} 笔分成</span><strong>¥{{money .Amount}}</strong></div>{{else}}<p>投稿通过后，在这里查看各接口的分成。</p>{{end}}<small>按 v4.0.0 起实际入账分成排序。<a href="/member#messages">查看入账消息</a></small></article>{{template "studio" .}}{{template "verification" .}}
 <section class="docs">
-<article><h2>提交接口</h2><p>首次投稿通过后入驻开发者榜。接口对外展示账号名，需有权提供该服务。支持带一个查询参数的 HTTPS GET 接口，返回 JSON。</p>
+<article><h2 id="submit-api">提交接口</h2><p>首次投稿通过后入驻开发者榜。接口对外展示账号名，需有权提供该服务。支持带一个查询参数的 HTTPS GET 接口，返回 JSON。</p>
 <form action="/action" method="post">
 <label>接口名称<input name="title" required maxlength="18" placeholder="例如 城市天气"></label>
 <label>访问路径 /v1/<input name="id" required pattern="[a-z][a-z0-9\-]{1,30}" placeholder="city-weather"></label>
@@ -13,7 +15,7 @@
 <label>示例参数<input name="sample"></label>
 <label>请求与返回说明<input name="field" placeholder="城市名 → 天气摘要" required></label>
 {{template "captcha" .}}<button name="op" value="apply">提交审核</button></form></article>
-<article><h2>我的投稿</h2>{{range .Entries}}<details><summary>{{.Name}} · {{.State}}</summary><p>{{.Created}} · /v1/{{.ID}}</p><p>{{.Note}}</p>{{if eq .State "已上线"}}<a href="/docs/{{.ID}}">查看文档</a>{{end}}</details>{{else}}<p>还没有投稿。提交后可以在这里查看审核结果。</p>{{end}}</article></section>{{end}}
+<article><h2 id="my-entries">我的投稿</h2>{{range .Entries}}<details><summary>{{.Name}} · {{.State}}</summary><p>{{.Created}} · /v1/{{.ID}}</p><p>{{.Note}}</p>{{if eq .State "已上线"}}<a href="/docs/{{.ID}}">查看文档</a>{{end}}</details>{{else}}<p>还没有投稿。提交后可以在这里查看审核结果。</p>{{end}}</article></section>{{end}}
 {{define "rewards"}}
 <article><h2>推广与签到</h2>{{template "calendar" .}}<p>今日额外额度 {{.Reward.Bonus}} 次 · 已邀请 {{.Reward.Invited}} 人</p>
 {{if .Reward.Checked}}<p>今日已签到，明天再来。</p>{{else}}<form method="post" action="/action">{{template "captcha" .}}<button name="op" value="checkin">领取今日签到额度</button></form>{{end}}

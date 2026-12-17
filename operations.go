@@ -445,6 +445,14 @@ func changeVersion(op string) error {
 	}
 	prior := path + ".previous"
 	next := prior
+	if op != "upgrade" && op != "rollback" {
+		return fmt.Errorf("无效的版本操作")
+	}
+	if op == "rollback" {
+		if err := checkRollback(prior); err != nil {
+			return err
+		}
+	}
 	msg := "已回滚程序，等待重启"
 	if op == "upgrade" {
 		if !updateReady() {
@@ -505,4 +513,21 @@ func backupFailure(t *bolt.Tx) error {
 		return err
 	}
 	return event(t, "mail:admin", "每日快照创建或校验异常，请检查存储空间和服务日志")
+}
+
+func checkRollback(path string) error {
+	bad := fmt.Errorf("上一版程序缺失或不是可执行的 Linux amd64 文件")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return bad
+	}
+	f, err := elf.Open(path)
+	if err != nil {
+		return bad
+	}
+	defer f.Close()
+	if f.Class != elf.ELFCLASS64 || f.Machine != elf.EM_X86_64 || f.Type != elf.ET_EXEC && f.Type != elf.ET_DYN || f.Entry == 0 {
+		return bad
+	}
+	return nil
 }

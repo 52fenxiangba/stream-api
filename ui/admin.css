@@ -158,3 +158,8 @@ body[data-palette=ink]{--side:#23272d;--active:#525d6a}
 .watch-board>div{min-width:0;overflow-wrap:anywhere}
 .watch-board p{font-variant-numeric:tabular-nums;font-size:13px;margin:6px 0}
 @media(max-width:850px){.watch-board{grid-template-columns:1fr}}
+
+#admin-find{margin:0 0 18px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+#find-query{display:block;width:100%;margin:12px 0}
+#find-results{max-height:300px;overflow:auto;margin-bottom:10px}
+#find-results a{display:block;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}

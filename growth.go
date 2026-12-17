@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.9.0"
+const releaseVersion = "4.0.0"
 
 type Perks struct {
 	Name                      string
@@ -56,6 +56,7 @@ type RankRow struct {
 	Score    float64
 }
 type Growth struct {
+	DeveloperOps
 	MemberCenter
 	ContentOps
 	Editorial

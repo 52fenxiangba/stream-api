@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"fmt"
 	"github.com/dchest/captcha"
 	bolt "go.etcd.io/bbolt"
@@ -138,8 +139,14 @@ func initAdmin(t *bolt.Tx) error {
 func scan[T any](t *bolt.Tx, prefix string) []T {
 	c := t.Bucket([]byte("site")).Cursor()
 	var out []T
-	for k, _ := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, _ = c.Next() {
-		out = append(out, read[T](t, string(k)))
+	for k, raw := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, raw = c.Next() {
+		var row T
+		if raw != nil {
+			if err := json.Unmarshal(raw, &row); err != nil {
+				panic(err)
+			}
+		}
+		out = append(out, row)
 	}
 	return out
 }

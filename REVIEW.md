@@ -1,3 +1,9 @@
+# 溪流 API v4.0.0 验证记录
+
+- TestPackQuoteAndShare、TestKeyDatesAndAdminFind、TestTransferAndCoverage 通过。临时数据库验证原价与折扣、过期报价拒绝、余额和分成、消费统计、密钥方法和日期、非管理员访问限制、动态配置迁移、覆盖提醒及无效回滚文件拒绝。
+- TestPaidPacks、TestBatchAndHealth、TestVersionFiles、TestRenderedPages 通过。Chrome 1366 和 390 像素视口检查开发者控制台、后台全局搜索、导入页面、折扣和密钥字段。首次搜索断言误匹配相似路径，改为精确验证链接后海港页面测试 12.775s、星轨 go test -count=1 ./... 21.395s 通过。
+- node --check ui/admin.js 和 go vet ./... 通过，Linux 和 Windows amd64 构建成功。未操作生产数据、真实收款或线上程序切换。
+
 # 溪流 API v3.9.0 验证记录
 
 - TestMemberUsageHistory、TestMemberIncident、TestCheckedDailySnapshot 通过。临时数据库验证 107 次调用与 100 条明细、耗时筛选和跨账号隔离、汇总过期清理、故障恢复去重、自动备份异常及校验失败阻止发布。

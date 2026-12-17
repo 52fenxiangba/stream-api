@@ -35,7 +35,7 @@
 <p><a href="/admin/baidu">人工核实收录</a> · 百度 {{.BaiduVerified}} 页 · 必应 {{.BingVerified}} 页 · 公开 {{.IndexedPaths}} 页</p>
 <p><a href="/admin/seo?filter=tail">长尾词覆盖率</a> {{.TailPercent}}%（{{.TailCount}} / {{.GeoCount}} 个公开接口）</p><progress aria-label="长尾词覆盖率" max="100" value="{{.TailPercent}}"></progress>
 <p><a href="/admin/seo?filter=thin">完整度低于 60 分的接口有 {{.ThinCount}} 个</a> · <a href="/admin/seo">批量补齐标题与描述</a> · <a href="/admin/ai">AI 补缺</a></p>
-<form method="post" action="/action"><label><input type="checkbox" name="on" value="1" {{if .DailySEO}}checked{{end}}>每天北京时间 03:00 后自动体检一次（仅站内）</label><small>发现死链、分数低于 80 或较上次下降时通知管理员。</small>{{template "captcha" .}}<button name="op" value="seo-daily">保存体检设置</button></form></article>
+<form method="post" action="/action"><label><input type="checkbox" name="on" value="1" {{if .DailySEO}}checked{{end}}>每天北京时间 03:00 后自动体检一次（仅站内）</label><small>发现死链、评分低于 80 或下降、缺少简答或 FAQ 的接口数增加时发送站内信。{{with .LastCoverage}}{{if .Day}}上次自动检查 {{.Day}} · 缺简答 {{.Answers}} 个 · 缺 FAQ {{.FAQs}} 个{{end}}{{end}}</small>{{template "captcha" .}}<button name="op" value="seo-daily">保存体检设置</button></form></article>
 <article><h2>搜索蜘蛛路径 · 近 14 天前 12 名</h2><p>按 User-Agent 识别，未核验身份。每天最多统计 500 个引擎与路径组合，忽略查询参数。</p>{{range .CrawlPaths}}<p>{{.Name}}　{{.Count}} 次</p>{{else}}<p>暂无路径记录</p>{{end}}</article>
 <article><h2>近 14 天搜索来源 · {{.SearchVisits}} 次</h2><p>根据来源域名统计，仅记录来源名称和站内落地路径。</p>{{range .Sources}}<p>{{.Name}}　{{.Count}} 次</p>{{else}}<p>暂无可识别来源</p>{{end}}
 <details><summary>落地页前 12 名</summary>{{range .Landings}}<p><a href="{{.Name}}">{{.Name}}</a>　{{.Count}} 次</p>{{end}}</details></article>

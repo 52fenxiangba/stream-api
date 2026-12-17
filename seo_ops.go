@@ -83,5 +83,8 @@ func dailyResult(t *bolt.Tx, s SEOReport) error {
 			return err
 		}
 	}
+	if e := checkCoverage(t); e != nil {
+		return e
+	}
 	return put(t, "seo-last-day", today())
 }

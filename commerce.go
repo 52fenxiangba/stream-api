@@ -159,7 +159,11 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 				}
 				return put(t, "pass:"+n+":"+id, time.Now().Add(30*24*time.Hour).Unix())
 			}
-			cost := count * a.Fee
+			m := read[Meter](t, "meter:"+id)
+			if count > 1 && (f("quote") != "" || m.Off10 != 0 || m.Off100 != 0) && f("quote") != m.Quote() {
+				return fmt.Errorf("次数包价格已变化，请刷新后重新购买")
+			}
+			cost := m.PackPrice(a.Fee, count)
 			if cost > u.Balance {
 				return fmt.Errorf("余额不足")
 			}

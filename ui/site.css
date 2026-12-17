@@ -499,3 +499,9 @@ body[data-theme=violet][data-tone=dark]{--bg:#100f20;--panel:#1c1931;--text:#fbf
 #request-view{white-space:pre-wrap;overflow-wrap:anywhere}
 #param-size{color:var(--secondary)}
 @media(max-width:760px){.member-board{grid-template-columns:1fr}.member-board>div{padding:16px}.member-board h2{font-size:20px}.member-short{gap:0 12px;font-size:14px}.plan-matrix :is(th,td){padding:13px 10px}.saved-row{font-size:14px;gap:8px}}
+
+.earning-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.earning-row>:first-child{margin-right:auto;overflow-wrap:anywhere}
+.earning-row progress{flex:1;min-width:45px;width:0;accent-color:var(--accent)}
+.creator-summary{margin-bottom:22px}.creator-summary a{color:var(--accent)}
+@media(max-width:600px){.earning-row{font-size:14px;gap:8px}.creator-summary .earning-row>:first-child{flex-basis:100%}}

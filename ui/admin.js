@@ -263,3 +263,32 @@ document.addEventListener('click',event=>{
  }
  box.focus()
 })
+
+const findQuery=select('#find-query')
+if(findQuery){
+ const results=select('#find-results')
+ let pending,request
+ findQuery.oninput=()=>{
+  clearTimeout(pending)
+  request?.abort()
+  const q=findQuery.value.trim()
+  results.replaceChildren()
+  if(!q)return
+  pending=setTimeout(async()=>{
+   const controller=request=new AbortController()
+   try{
+    const res=await fetch('/admin/find.json?'+new URLSearchParams({q}),{signal:controller.signal})
+    if(!res.ok)throw Error()
+    const rows=await res.json()
+    if(controller.signal.aborted)return
+    results.replaceChildren(...rows.map(row=>{
+     const a=document.createElement('a')
+     a.href=row.URL
+     a.textContent=row.Label
+     return a
+    }))
+    if(!rows.length)results.textContent='没有匹配内容'
+   }catch{if(!controller.signal.aborted)results.textContent='搜索失败，请检查登录状态'}
+  },220)
+ }
+}

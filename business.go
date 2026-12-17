@@ -196,6 +196,7 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Positions = read[[]Position](t, "positions")
 		p.Ideas = ideas(p.KeywordsTop, items)
 		trafficPanel(t, p)
+		p.LastCoverage = read[Coverage](t, "geo-baseline")
 		p.DailySEO = read[bool](t, "seo-daily")
 		for _, a := range items {
 			if !a.closed() && !missing(a) && !a.NoIndex {

@@ -22,6 +22,7 @@ type CategoryConfig struct {
 	Rank, Count            int
 }
 type KeyRule struct {
+	Method, Expires            string `json:",omitempty"`
 	Key, IPs, Scope, App, Last string
 	Disabled                   bool
 	Calls, Errors              int
@@ -220,7 +221,7 @@ func keyPermitted(t *bolt.Tx, r *http.Request, id string) bool {
 		return true
 	}
 	v := keyRule(t, key)
-	if v.Disabled {
+	if v.Disabled || v.Expires != "" && v.Expires < today() || v.Method != "" && v.Method != r.Method {
 		return false
 	}
 	if v.Scope != "" && !slices.Contains(strings.Fields(v.Scope), id) {
@@ -273,6 +274,18 @@ func saveRule(t *bolt.Tx, u User, r *http.Request) error {
 		}
 	}
 	v := read[KeyRule](t, "rule:"+k)
+	if r.PostForm.Has("method") {
+		v.Method = r.PostFormValue("method")
+		if v.Method != "" && v.Method != "GET" && v.Method != "POST" {
+			return fmt.Errorf("仅支持 GET 或 POST")
+		}
+	}
+	if r.PostForm.Has("expires") {
+		v.Expires = r.PostFormValue("expires")
+		if _, err := time.Parse(time.DateOnly, v.Expires); v.Expires != "" && err != nil {
+			return fmt.Errorf("密钥有效期格式错误")
+		}
+	}
 	v.IPs, v.Scope = strings.Join(ips, " "), strings.Join(scope, " ")
 	if r.PostForm.Has("app") {
 		v.App = strings.TrimSpace(r.PostFormValue("app"))

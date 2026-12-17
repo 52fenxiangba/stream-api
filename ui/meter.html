@@ -10,6 +10,9 @@
 {{with .MeterAPI}}{{if .ID}}<h3>{{.Name}} · {{.Fee}} 分/次</h3>
 <p>试用、独立授权和按量扣费仅对收费接口生效，填 0 关闭对应选项。停售后已购授权仍可使用至到期。</p>
 <form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}">
+<label>10 次包优惠（%）<input name="off10" type="number" required min="0" max="90" value="{{$.Meter.Off10}}"></label>
+<label>100 次包优惠（%）<input name="off100" type="number" required min="0" max="90" value="{{$.Meter.Off100}}"></label>
+<small>0 表示原价。按整包金额计算，不足一分向上取整。按量扣余额仍用单次原价。</small>
 <label>每人累计试用次数<input name="trials" type="number" min="0" max="10000" value="{{$.Meter.Trials}}" required></label>
 <label>30 天授权价（分）<input name="pass" type="number" min="0" max="1000000" value="{{$.Meter.Pass}}" required></label>
 <label>每次成功调用成本（分）<input name="cost" type="number" min="0" max="100000" value="{{$.Meter.Cost}}" required></label>
@@ -25,7 +28,7 @@ X-Max-Fee: {{.Item.Fee}}</pre>{{end}}
 <p>本接口 30 天独立授权 ¥{{money .Meter.Pass}}，有效期内无需次数包。会员、日限额和分钟限制仍有效，不自动续费。</p>
 {{if .Me.Name}}<form action="/action" method="post"><input type="hidden" name="id" value="{{.Item.ID}}"><input type="hidden" name="fee" value="{{.Item.Fee}}"><input type="hidden" name="price" value="{{.Meter.Pass}}">{{template "captcha" .}}<button name="op" value="pass">从余额支付 ¥{{money .Meter.Pass}} 开通 30 天</button></form>{{end}}{{end}}
 {{end}}
-{{define "spendAlert"}}<article id="spend"><h2>消费预警</h2><p>今日已消费 ¥{{money .TodaySpent}}。达到阈值后每天发送一次站内信，仍可继续消费。填 0 关闭。</p>
+{{define "spendAlert"}}<article id="spend"><h2>近 30 天接口消费 · ¥{{money .SpendMonth}}</h2><details><summary>按日查看支出</summary>{{range .SpendDays}}<div class="earning-row"><time>{{.Name}}</time><progress value="{{.Amount}}" max="{{$.SpendPeak}}"></progress><b>¥{{money .Amount}}</b></div>{{else}}<p>暂无接口消费</p>{{end}}<a href="/member?export=wallet">导出最近 100 条余额账单</a></details><h2>消费预警</h2><p>今日已消费 ¥{{money .TodaySpent}}。达到阈值后每天发送一次站内信，仍可继续消费。填 0 关闭。</p>
 <form action="/action" method="post"><label>每日消费阈值（分）<input name="limit" type="number" min="0" max="100000000" value="{{.SpendLimit}}" required></label>{{template "captcha" .}}<button name="op" value="spend-limit">保存预警</button></form></article>{{end}}
 {{define "enterprise"}}<details><summary>配置企业套餐</summary><p>同名更新，企业使用一个账户管理多个密钥。新购时保存权益，已有会员的权益保持到期。</p>
 <form action="/action" method="post"><input type="hidden" name="tier" value="企业版"><input type="hidden" name="super" value="1">

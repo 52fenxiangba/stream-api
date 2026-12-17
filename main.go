@@ -129,6 +129,7 @@ func page(w http.ResponseWriter, r *http.Request) {
 		communityPage(t, r, &p)
 		commercePage(t, &p)
 		studio(t, &p)
+		developerOps(t, &p)
 		platformPage(t, &p)
 		growthPage(t, r, &p)
 		portalPage(t, r, &p)
@@ -237,6 +238,7 @@ func siteMux() *http.ServeMux {
 	for _, path := range []string{"/apis.md", "/openapi.json", "/postman.json"} {
 		m.HandleFunc("GET "+path, apiExports)
 	}
+	m.HandleFunc("GET /admin/find.json", adminFind)
 	m.HandleFunc("GET /admin/live.json", liveJSON)
 	m.HandleFunc("GET /admin/health.json", healthJSON)
 	m.HandleFunc("GET /admin", adminPage)

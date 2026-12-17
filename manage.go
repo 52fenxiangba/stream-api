@@ -146,7 +146,14 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 	}
 	switch op {
 	case "meter":
-		m := Meter{num("trials"), num("pass"), num("cost"), f("balance") == "1"}
+		m := read[Meter](t, "meter:"+id)
+		m.Trials, m.Pass, m.Cost, m.Balance = num("trials"), num("pass"), num("cost"), f("balance") == "1"
+		if r.PostForm.Has("off10") || r.PostForm.Has("off100") {
+			m.Off10, m.Off100 = num("off10"), num("off100")
+			if m.Off10 < 0 || m.Off100 < m.Off10 || m.Off100 > 90 {
+				return fmt.Errorf("优惠比例限 0 到 90，百次包优惠不能低于十次包")
+			}
+		}
 		if m.Trials < 0 || m.Trials > 10000 || m.Pass < 0 || m.Pass > 1000000 || m.Cost < 0 || m.Cost > 100000 {
 			return bad
 		}
