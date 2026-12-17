@@ -22,6 +22,13 @@ import (
 	"unicode/utf8"
 )
 
+var (
+	cnBlocksRE   = regexp.MustCompile(`(\p{Han}+)`)
+	cnQuotesRE   = regexp.MustCompile("“([^”]+)”")
+	cnBracketsRE = regexp.MustCompile("《([^》]+)》")
+	cnLinesRE    = regexp.MustCompile("[。！？]+")
+)
+
 var libraryTools = []API{
 	{ID: "imginfo", Name: "图片尺寸", Group: "图片处理", Icon: "图", Sample: "", Desc: "读取图片宽高和像素总数。", Field: "上传PNG或JPEG，q留空", Options: Options{Upload: true}},
 	{ID: "rotate90", Name: "顺时针旋转", Group: "图片处理", Icon: "顺", Sample: "", Desc: "将图片顺时针旋转九十度。", Field: "上传PNG或JPEG，q留空", Options: Options{Upload: true}},
@@ -207,6 +214,9 @@ func libraryResult(a API, q string) (any, int) {
 				step = -1
 			}
 			v := start.AddDate(0, step, 0)
+			if v.Year() < 1 || v.Year() > 9999 {
+				return bad, 400
+			}
 			return []string{v.Format(time.DateOnly), v.AddDate(0, 1, -1).Format(time.DateOnly)}, 200
 		case "monthleft":
 			return end.Day() - day, 200
@@ -257,7 +267,7 @@ func libraryResult(a API, q string) (any, int) {
 		case "electricity":
 			return p * b / 1000, 200
 		case "tiles":
-			return math.Ceil(p / b), 200
+			return ceilRatio(p, b), 200
 		}
 	}
 	switch id {
@@ -269,9 +279,10 @@ func libraryResult(a API, q string) (any, int) {
 		if id == "cnmoney" {
 			from, to = "0123456789", "零壹贰叁肆伍陆柒捌玖"
 		}
+		fromRunes, toRunes := []rune(from), []rune(to)
 		return strings.Map(func(c rune) rune {
-			if i := slices.Index([]rune(from), c); i >= 0 {
-				return []rune(to)[i]
+			if i := slices.Index(fromRunes, c); i >= 0 {
+				return toRunes[i]
 			}
 			return c
 		}, q), 200
@@ -288,14 +299,14 @@ func libraryResult(a API, q string) (any, int) {
 		}
 		return b.String(), 200
 	case "cnblocks", "cnquotes", "cnbrackets":
-		p := map[string]string{"cnblocks": `(\p{Han}+)`, "cnquotes": "“([^”]+)”", "cnbrackets": "《([^》]+)》"}
+		re := map[string]*regexp.Regexp{"cnblocks": cnBlocksRE, "cnquotes": cnQuotesRE, "cnbrackets": cnBracketsRE}[id]
 		out := []string{}
-		for _, m := range regexp.MustCompile(p[id]).FindAllStringSubmatch(q, -1) {
+		for _, m := range re.FindAllStringSubmatch(q, -1) {
 			out = append(out, m[1])
 		}
 		return out, 200
 	case "cnlines":
-		return strings.TrimSpace(regexp.MustCompile("[。！？]+").ReplaceAllString(q, "$0\n")), 200
+		return strings.TrimSpace(cnLinesRE.ReplaceAllString(q, "$0\n")), 200
 	case "gzip64":
 		var b bytes.Buffer
 		w := gzip.NewWriter(&b)

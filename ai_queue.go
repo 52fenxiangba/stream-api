@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"log"
@@ -323,15 +324,28 @@ func recoverAI(t *bolt.Tx) error {
 	}
 	return nil
 }
-func aiLoop() {
+func aiLoop(ctx context.Context) {
 	c := aiConfig()
 	if !c.Ready() {
 		return
 	}
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
 	for {
-		if e := processAI(c); e != nil {
-			log.Print("AI 队列更新失败")
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("AI 队列单轮异常: %v", rec)
+				}
+			}()
+			if e := processAI(c); e != nil {
+				log.Print("AI 队列更新失败")
+			}
+		}()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
-		time.Sleep(15 * time.Second)
 	}
 }

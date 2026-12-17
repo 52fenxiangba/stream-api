@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "4.1.0"
+const releaseVersion = "4.2.0"
 
 type Perks struct {
 	Name                      string
@@ -146,7 +146,8 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.Article = a
 			p.Title = a.Title
 			p.Desc = a.Summary
-			p.Date = a.DisplayDate()[:10]
+			day := a.DisplayDate()
+			p.Date = day[:min(10, len(day))]
 		}
 	}
 	switch p.Path {

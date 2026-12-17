@@ -134,6 +134,9 @@ func analysisResult(id, q string) (any, int) {
 			}
 			for {
 				d = d.AddDate(0, 0, step)
+				if d.Year() < 1 || d.Year() > 9999 {
+					return "请输入有效日期", 400
+				}
 				if work(d) {
 					return date(d), 200
 				}

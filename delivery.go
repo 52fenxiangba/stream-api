@@ -11,6 +11,7 @@ import (
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -140,7 +141,7 @@ func deliveryPage(t *bolt.Tx, p *Page) {
 }
 func saveDelivery(t *bolt.Tx, r *http.Request, u User, op string) error {
 	f := r.PostFormValue
-	if !u.Admin || !passwordOK(u, f("pass")) {
+	if !u.Admin || !passwordOKReq(u, r, f("pass")) {
 		return fmt.Errorf("需要主管理员密码")
 	}
 	if op == "secrets" {
@@ -218,9 +219,11 @@ func logDelivery(provider, purpose string, err error) {
 	if err != nil {
 		status = "发送失败"
 	}
-	db.Update(func(t *bolt.Tx) error {
+	if e := db.Update(func(t *bolt.Tx) error {
 		return event(t, "delivery-log", provider+" · "+strings.Split(purpose, ":")[0]+" · "+status)
-	})
+	}); e != nil {
+		log.Print(e)
+	}
 }
 func testDelivery(r *http.Request, u User) error {
 	if !u.Admin || !passwordOK(u, r.PostFormValue("pass")) || !mailLimit(remoteIP(r)) {
@@ -259,7 +262,7 @@ func tencentSMS(phone, code string) error {
 	if e != nil {
 		return bad
 	}
-	defer res.Body.Close()
+	defer drainAndClose(res.Body)
 	var v struct {
 		Response struct{ SendStatusSet []struct{ Code string } }
 	}

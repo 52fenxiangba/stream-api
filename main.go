@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"github.com/dchest/captcha"
 	bolt "go.etcd.io/bbolt"
 	"html/template"
@@ -10,9 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 )
 
@@ -71,7 +76,7 @@ type Page struct {
 
 func page(w http.ResponseWriter, r *http.Request) {
 	p := Page{Date: updated, Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
-	db.View(func(t *bolt.Tx) error {
+	if e := db.View(func(t *bolt.Tx) error {
 		c := pageCatalog(t)
 		if p.Path == "/" {
 			c.prepareRows()
@@ -141,7 +146,11 @@ func page(w http.ResponseWriter, r *http.Request) {
 			p.directory(r)
 		}
 		return nil
-	})
+	}); e != nil {
+		log.Print(e)
+		http.Error(w, "数据库暂不可用", 503)
+		return
+	}
 
 	if r.PathValue("slug") != "" && p.Article.Slug == "" {
 		notFound(w, r)
@@ -204,25 +213,74 @@ func main() {
 	if e = db.Update(initAdmin); e != nil {
 		log.Fatal(e)
 	}
+	_ = os.Unsetenv("ADMIN_PASSWORD")
 	addr := env("LISTEN")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var wg sync.WaitGroup
+	startLoop := func(name string, fn func(context.Context)) {
+		wg.Go(func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("后台任务 %s 异常恢复: %v", name, rec)
+				}
+			}()
+			fn(ctx)
+		})
+	}
 	if env("AUTO_RECONCILE") == "1" {
-		go pollPending()
+		startLoop("pollPending", pollPending)
 	}
 	connectCache()
 	if e = db.Update(recoverAI); e != nil {
 		log.Fatal(e)
 	}
-	go aiLoop()
-	go sendNotices()
-	go maintenanceLoop()
+	startLoop("aiLoop", aiLoop)
+	startLoop("sendNotices", sendNotices)
+	startLoop("maintenanceLoop", maintenanceLoop)
 	if hookURL() != "" {
-		go sendAlerts()
+		startLoop("sendAlerts", sendAlerts)
 	}
-	log.Print(base)
-	log.Fatal((&http.Server{Addr: addr, Handler: routes(), ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: time.Minute}).ListenAndServe())
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       12 * time.Second,
+		WriteTimeout:      20 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		log.Print(base)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			stop()
+			wg.Wait()
+			if shared != nil {
+				_ = shared.Close()
+			}
+			log.Fatal(err)
+		}
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Print(err)
+		}
+		cancel()
+		wg.Wait()
+		if shared != nil {
+			_ = shared.Close()
+		}
+	}
 }
 
 func routes() http.Handler {
@@ -287,6 +345,10 @@ func protected(m *http.ServeMux) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-src 'self'; frame-ancestors 'self'")
+		if strings.HasPrefix(base, "https://") {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		limit := int64(65536)
 		if r.URL.Path == "/action" {
 			limit = 512 << 10

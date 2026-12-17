@@ -90,7 +90,7 @@ func searchAdmin(t *bolt.Tx) SearchAdmin {
 	return s
 }
 
-var publisher = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var publisher = &http.Client{Timeout: 8 * time.Second, Transport: defaultTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func pushPages() error {
 	if env("BAIDU_TOKEN") == "" || !strings.HasPrefix(base, "https://") {
@@ -121,7 +121,7 @@ func pushPages() error {
 	res, e := publisher.Do(req)
 	ok := false
 	if e == nil {
-		defer res.Body.Close()
+		defer drainAndClose(res.Body)
 		var v struct{ Success, Error int }
 		ok = res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&v) == nil && v.Error == 0 && v.Success == len(batch)
 	}

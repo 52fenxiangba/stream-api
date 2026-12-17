@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
+	"image/color"
 
 	"github.com/makiuchi-d/gozxing"
 	"github.com/makiuchi-d/gozxing/qrcode"
@@ -35,7 +36,7 @@ func picture(id, q string, raw []byte) (any, int) {
 		return "二维码内容为空或过长", 400
 	}
 	c, _, e := image.DecodeConfig(bytes.NewReader(raw))
-	if e != nil || c.Width > 6000 || c.Height > 6000 || c.Width*c.Height > 4000000 {
+	if e != nil || c.Width <= 0 || c.Height <= 0 || c.Width > 6000 || c.Height > 6000 || c.Width*c.Height > 4000000 {
 		return "请上传不超过 4 百万像素的 PNG 或 JPEG", 400
 	}
 	im, _, e := image.Decode(bytes.NewReader(raw))
@@ -78,10 +79,14 @@ func picture(id, q string, raw []byte) (any, int) {
 		draw.BiLinear.Scale(d, d.Bounds(), im, image.Rect(x, y, x+size, y+size), draw.Src, nil)
 		im = d
 	case "resize":
-		if n < 1 || n > 2048 || n*c.Height/c.Width > 4096 {
+		if n < 1 || n > 2048 {
 			return "目标尺寸超限", 400
 		}
-		d := image.NewRGBA(image.Rect(0, 0, n, max(1, n*c.Height/c.Width)))
+		h := max(1, n*c.Height/c.Width)
+		if h > 4096 || n*h > 4000000 {
+			return "目标尺寸超限", 400
+		}
+		d := image.NewRGBA(image.Rect(0, 0, n, h))
 		draw.BiLinear.Scale(d, d.Bounds(), im, im.Bounds(), draw.Src, nil)
 		im = d
 	case "watermark":
@@ -101,11 +106,11 @@ func picture(id, q string, raw []byte) (any, int) {
 		var best uint32
 		for y := 0; y < c.Height; y++ {
 			for x := 0; x < c.Width; x++ {
-				r, g, b, a := im.At(x, y).RGBA()
-				if a < 32768 {
+				px := color.NRGBAModel.Convert(im.At(x, y)).(color.NRGBA)
+				if px.A < 128 {
 					continue
 				}
-				k := (r>>12)*0x110000 + (g>>12)*0x1100 + (b>>12)*17
+				k := uint32(px.R>>4)*0x110000 + uint32(px.G>>4)*0x1100 + uint32(px.B>>4)*17
 				counts[k]++
 				if counts[k] > counts[best] {
 					best = k

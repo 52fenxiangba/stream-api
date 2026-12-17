@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 type User struct {
@@ -57,12 +59,129 @@ type ticket struct {
 }
 
 var tickets = map[string]ticket{}
-var lock sync.Mutex
+var captchaTickets = map[string]ticket{}
+var lock sync.RWMutex
 
+type captchaEntry struct {
+	digits  []byte
+	expires int64
+}
+type boundedCaptchaStore struct {
+	mu    sync.Mutex
+	items map[string]captchaEntry
+	order []string
+	limit int
+	ttl   int64
+}
+
+func (s *boundedCaptchaStore) Set(id string, digits []byte) {
+	now := time.Now().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.items[id]; !exists {
+		if len(s.items) >= s.limit {
+			// 先淘汰过期条目，仍满则按 FIFO 弹出最旧一条，防止内存无限增长
+			kept := s.order[:0]
+			for _, k := range s.order {
+				if e, ok := s.items[k]; ok && e.expires > now {
+					kept = append(kept, k)
+				} else {
+					delete(s.items, k)
+				}
+			}
+			s.order = kept
+			for len(s.items) >= s.limit && len(s.order) > 0 {
+				oldest := s.order[0]
+				s.order = s.order[1:]
+				delete(s.items, oldest)
+			}
+		}
+		s.order = append(s.order, id)
+	}
+	s.items[id] = captchaEntry{digits: append([]byte(nil), digits...), expires: now + s.ttl}
+}
+func (s *boundedCaptchaStore) Get(id string, clear bool) []byte {
+	now := time.Now().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.items[id]
+	if clear || !ok || e.expires <= now {
+		delete(s.items, id)
+	}
+	if !ok || e.expires <= now {
+		return nil
+	}
+	return e.digits
+}
+func init() {
+	captcha.SetCustomStore(&boundedCaptchaStore{
+		items: make(map[string]captchaEntry, 256),
+		limit: 10000,
+		ttl:   600,
+	})
+}
+func cleanLine(s string, maxBytes int) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == '\t' {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := 0
+	for i := range s {
+		if i > maxBytes {
+			break
+		}
+		n = i
+	}
+	if n == 0 && maxBytes > 0 {
+		for _, r := range s {
+			l := utf8.RuneLen(r)
+			if l <= maxBytes {
+				return s[:l]
+			}
+			return ""
+		}
+	}
+	return s[:n]
+}
 func issue(v string, seconds int64) string {
+	return issueWithDevice(v, seconds, Device{})
+}
+func issueWithDevice(v string, seconds int64, dev Device) string {
 	lock.Lock()
 	defer lock.Unlock()
 	now := time.Now().Unix()
+	if strings.HasPrefix(v, "captcha:") {
+		if len(captchaTickets) >= 10000 {
+			for k, t := range captchaTickets {
+				if t.expires <= now {
+					delete(captchaTickets, k)
+				}
+			}
+			for len(captchaTickets) >= 10000 {
+				var oldestK string
+				var oldestExp int64 = 1<<62 - 1
+				for k, t := range captchaTickets {
+					if t.expires < oldestExp {
+						oldestExp = t.expires
+						oldestK = k
+					}
+				}
+				if oldestK == "" {
+					break
+				}
+				delete(captchaTickets, oldestK)
+			}
+		}
+		k := rand.Text()
+		captchaTickets[k] = ticket{value: v, expires: now + seconds}
+		return k
+	}
 	if len(tickets) > 20000 {
 		for k, t := range tickets {
 			if t.expires <= now {
@@ -74,17 +193,35 @@ func issue(v string, seconds int64) string {
 		}
 	}
 	k := rand.Text()
-	tickets[k] = ticket{value: v, expires: now + seconds}
+	tickets[k] = ticket{device: dev, value: v, expires: now + seconds}
 	return k
 }
 func lookup(k string, consume bool) string {
+	if k == "" {
+		return ""
+	}
+	now := time.Now().Unix()
+	if !consume {
+		lock.RLock()
+		v, ok := tickets[k]
+		if !ok {
+			v, ok = captchaTickets[k]
+		}
+		lock.RUnlock()
+		if ok && v.expires > now {
+			return v.value
+		}
+		return ""
+	}
 	lock.Lock()
 	defer lock.Unlock()
-	v := tickets[k]
-	if consume {
+	v, ok := tickets[k]
+	if ok {
 		delete(tickets, k)
+	} else if v, ok = captchaTickets[k]; ok {
+		delete(captchaTickets, k)
 	}
-	if v.expires > time.Now().Unix() {
+	if ok && v.expires > now {
 		return v.value
 	}
 	return ""
@@ -97,14 +234,16 @@ func cookie(r *http.Request) string {
 	return c.Value
 }
 func current(t *bolt.Tx, r *http.Request) User {
-	session, _ := strings.CutPrefix(lookup(cookie(r), false), "session:")
-	name, rev, _ := strings.Cut(session, ":")
-	usingKey := r.Header.Get("X-API-Key") != "" && strings.HasPrefix(r.URL.Path, "/v1/")
-	if k := r.Header.Get("X-API-Key"); k != "" && strings.HasPrefix(r.URL.Path, "/v1/") {
+	k := r.Header.Get("X-API-Key")
+	usingKey := k != "" && strings.HasPrefix(r.URL.Path, "/v1/")
+	var name, rev string
+	if usingKey {
 		name = read[string](t, "key:"+k)
+	} else if session, ok := strings.CutPrefix(lookup(cookie(r), false), "session:"); ok {
+		name, rev, _ = strings.Cut(session, ":")
 	}
 	u := read[User](t, "user:"+name)
-	if k := r.Header.Get("X-API-Key"); k != "" && strings.HasPrefix(r.URL.Path, "/v1/") && !u.Allows(k) {
+	if usingKey && !u.Allows(k) {
 		return User{}
 	}
 	if u.Disabled || !usingKey && u.Revision != rev {
@@ -153,7 +292,9 @@ func scan[T any](t *bolt.Tx, prefix string) []T {
 func populate(t *bolt.Tx, r *http.Request, p *Page) {
 
 	p.Sent = r.URL.Query().Get("sent") == "1"
-	p.Plans = salePlans(t)
+	if p.Path == "/plans" || p.Path == "/member" {
+		p.Plans = salePlans(t)
+	}
 	p.Me = current(t, r)
 	verificationPage(t, r, p)
 	if p.Me.Name != "" && p.Path == "/member" {
@@ -161,7 +302,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 		memberSummary(t, p)
 	}
 
-	p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
+	if p.Me.Name != "" {
+		p.Me.Calls += read[int](t, "calls:"+p.Me.Name)
+	}
 	p.Links = scan[Link](t, "link:")
 	switch p.Path {
 	case "/guide":
@@ -194,6 +337,43 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 func passwordOK(u User, pass string) bool {
 	return len(pass) <= 128 && subtle.ConstantTimeCompare([]byte(hash(pass, u.Salt)), []byte(u.Hash)) == 1
 }
+
+type verifiedPassKey struct{}
+type verifiedPass struct {
+	name, salt, hash, pass string
+	ok                     bool
+}
+type prehashedPassKey struct{}
+type prehashedPass struct {
+	pass, salt, hash string
+}
+
+var accountNameRE = regexp.MustCompile("^[a-z0-9_]{3,32}$")
+
+func withVerifiedPass(r *http.Request, u User, pass string) *http.Request {
+	ok := passwordOK(u, pass)
+	return r.WithContext(context.WithValue(r.Context(), verifiedPassKey{}, verifiedPass{
+		name: u.Name, salt: u.Salt, hash: u.Hash, pass: pass, ok: ok,
+	}))
+}
+func passwordOKReq(u User, r *http.Request, pass string) bool {
+	if r != nil {
+		if vp, ok := r.Context().Value(verifiedPassKey{}).(verifiedPass); ok &&
+			vp.name == u.Name && vp.salt == u.Salt && vp.hash == u.Hash && vp.pass == pass {
+			return vp.ok
+		}
+	}
+	return passwordOK(u, pass)
+}
+func withPrehashedPass(r *http.Request, pass string) *http.Request {
+	if len(pass) < 10 || len(pass) > 128 {
+		return r
+	}
+	salt := rand.Text()
+	return r.WithContext(context.WithValue(r.Context(), prehashedPassKey{}, prehashedPass{
+		pass: pass, salt: salt, hash: hash(pass, salt),
+	}))
+}
 func action(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		if e := r.ParseMultipartForm(512 << 10); e != nil {
@@ -215,6 +395,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 	goTo := func(s string) { http.Redirect(w, r, s, 303) }
 	if op == "logout" {
 		lookup(cookie(r), true)
+		http.SetCookie(w, &http.Cookie{Name: "stream", Value: "", Path: "/", Secure: strings.HasPrefix(base, "https://"), HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 		goTo("/")
 		return
 	}
@@ -223,7 +404,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var u User
-	db.View(func(t *bolt.Tx) error { u = current(t, r); return nil })
+	if e := db.View(func(t *bolt.Tx) error { u = current(t, r); return nil }); e != nil {
+		http.Error(w, "数据库暂不可用", 503)
+		return
+	}
 	if op == "test-delivery" {
 		if e := testDelivery(r, u); e != nil {
 			bad(e.Error())
@@ -247,9 +431,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if op == "recover" {
+		r = withPrehashedPass(r, f("pass"))
 		if e := db.Update(func(t *bolt.Tx) error {
 			v := modes(t)["recover"]
-			return recoverPassword(t, v, contact(v, r), f("code"), f("pass"))
+			return recoverPasswordWithContext(t, r, v, contact(v, r), f("code"), f("pass"))
 		}); e != nil {
 			bad(e.Error())
 			return
@@ -259,7 +444,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "login" || op == "register" || op == "admin-login" {
 		name, pass := strings.ToLower(f("name")), f("pass")
-		if !regexp.MustCompile("^[a-z0-9_]{3,32}$").MatchString(name) || len(pass) < 10 || len(pass) > 128 {
+		if !accountNameRE.MatchString(name) || len(pass) < 10 || len(pass) > 128 {
 			bad("用户名需 3–32 位英文、数字或下划线，密码需 10–128 字节")
 			return
 		}
@@ -297,7 +482,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			db.View(func(t *bolt.Tx) error { u = read[User](t, "user:"+name); return nil })
+			if e := db.View(func(t *bolt.Tx) error { u = read[User](t, "user:"+name); return nil }); e != nil {
+				http.Error(w, "数据库暂不可用", 503)
+				return
+			}
 			if subtle.ConstantTimeCompare([]byte(hash(pass, u.Salt)), []byte(u.Hash)) != 1 || u.Disabled || u.Staff() != (op == "admin-login") {
 				bad("账号、密码或登录入口错误")
 				return
@@ -318,16 +506,11 @@ func action(w http.ResponseWriter, r *http.Request) {
 			bad("验证码无效、已过期或账号状态已变更")
 			return
 		}
-		sid := issue("session:"+name+":"+u.Revision, 43200)
+		sid := issueWithDevice("session:"+name+":"+u.Revision, 43200, Device{ID: rand.Text(), Agent: deviceLabel(r), Since: stamp()})
 		if sid == "" {
 			bad("服务繁忙")
 			return
 		}
-		lock.Lock()
-		sess := tickets[sid]
-		sess.device = Device{ID: rand.Text(), Agent: deviceLabel(r), Since: stamp()}
-		tickets[sid] = sess
-		lock.Unlock()
 		lookup(cookie(r), true)
 		http.SetCookie(w, &http.Cookie{Name: "stream", Value: sid, Path: "/", Secure: strings.HasPrefix(base, "https://"), HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 43200})
 		goTo(u.Landing())
@@ -336,6 +519,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 	if u.Name == "" {
 		goTo("/login")
 		return
+	}
+	switch op {
+	case "resolve-refund", "resolve", "secrets", "delivery", "role", "bind", "certify", "authsettings":
+		r = withVerifiedPass(r, u, f("pass"))
 	}
 	if u.Admin && op == "resolve-refund" {
 		if err := db.Update(func(t *bolt.Tx) error { return resolveRefund(t, r) }); err != nil {
@@ -444,7 +631,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		if u.Name == "" {
 			return invalid
 		}
-		if e := event(t, "audit", u.Name+" · "+op+" · "+f("id")); e != nil {
+		if e := event(t, "audit", u.Name+" · "+op+" · "+cleanLine(f("id"), 64)); e != nil {
 			return e
 		}
 		switch op {
@@ -567,7 +754,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if op == "pass" || op == "pack" || op == "favorite" {
-		goTo("/docs/" + f("id"))
+		goTo("/docs/" + url.PathEscape(f("id")))
 		return
 	}
 	if op == "resolve" && f("result") != "" {
@@ -579,7 +766,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if op == "respond" {
-		goTo("/docs/" + f("id") + "?submitted=1#community")
+		goTo("/docs/" + url.PathEscape(f("id")) + "?submitted=1#community")
 		return
 	}
 	if len(codes) > 0 {

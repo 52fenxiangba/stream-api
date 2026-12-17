@@ -20,6 +20,8 @@ import (
 	"unicode/utf8"
 )
 
+var mdCellReplacer = strings.NewReplacer("\\", "\\\\", "|", "\\|", "\r\n", "<br>", "\n", "<br>", "\r", "<br>")
+
 var dataTools = []API{
 	{ID: "voltage", Name: "电压换算", Group: "单位换算", Icon: "电", Sample: "1,V", Desc: "输入数值和单位，返回电压在各单位下的换算结果。", Field: "数值,单位（区分大小写）· V、mV、kV、uV"},
 	{ID: "current", Name: "电流换算", Group: "单位换算", Icon: "电", Sample: "1,A", Desc: "输入数值和单位，返回电流在各单位下的换算结果。", Field: "数值,单位（区分大小写）· A、mA、kA、uA"},
@@ -180,7 +182,13 @@ func dataTool(id, q string) (any, int) {
 		}
 		switch id {
 		case "sortlength":
-			slices.SortStableFunc(lines, func(a, b string) int { return utf8.RuneCountInString(a) - utf8.RuneCountInString(b) })
+			lens := make(map[string]int, len(lines))
+			for _, l := range lines {
+				if _, ok := lens[l]; !ok {
+					lens[l] = utf8.RuneCountInString(l)
+				}
+			}
+			slices.SortStableFunc(lines, func(a, b string) int { return lens[a] - lens[b] })
 		case "revlines":
 			slices.Reverse(lines)
 		case "linecounts":
@@ -210,7 +218,7 @@ func dataTool(id, q string) (any, int) {
 						continue
 					}
 				case "lineescape":
-					b, _ := json.Marshal(s)
+					b, _ := marshalPlain(s)
 					s = string(b)
 				case "bullet", "checklist":
 					if strings.TrimSpace(s) == "" {
@@ -491,7 +499,7 @@ func dataTool(id, q string) (any, int) {
 			var b strings.Builder
 			for i, row := range rows {
 				for j, v := range row {
-					row[j] = strings.NewReplacer("|", "\\|", "\n", "<br>").Replace(v)
+					row[j] = mdCellReplacer.Replace(v)
 				}
 				fmt.Fprintf(&b, "| %s |\n", strings.Join(row, " | "))
 				if i == 0 {
@@ -531,7 +539,11 @@ func dataTool(id, q string) (any, int) {
 			break
 		}
 		if n > 0 {
-			return slices.Collect(slices.Chunk(a, n)), 200
+			chunks := slices.Collect(slices.Chunk(a, n))
+			if chunks == nil {
+				chunks = [][]json.RawMessage{}
+			}
+			return chunks, 200
 		}
 		var b strings.Builder
 		for _, v := range a {
@@ -590,8 +602,9 @@ func dataTool(id, q string) (any, int) {
 		if l != "" && r != "" {
 			out := []string{}
 			for _, s := range strings.Split(r, "\n") {
+				s = strings.TrimSuffix(s, "\r")
 				if strings.Contains(s, l) {
-					out = append(out, strings.TrimSuffix(s, "\r"))
+					out = append(out, s)
 				}
 			}
 			return out, 200

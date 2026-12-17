@@ -14,7 +14,7 @@
 <script id="search-topics" type="application/json">{{.SearchTopics}}</script><script id="directory-data" type="application/json">{{.SearchRows}}</script><script id="directory-stars" type="application/json">{{.Favorites}}</script>
 <button id="more" hidden type="button">加载更多接口</button><p id="empty" hidden>未找到匹配接口，请切换分类或修改关键词。</p>{{end}}
 
-{{define "tiles"}}{{range .Cards}}<div class="tile" data-seq="{{.Seq}}" data-calls="{{.Calls}}"><a class="card" data-alias="{{.SearchAliases}}" data-api="{{.ID}}" data-group="{{.Group}}" data-fee="{{.Fee}}" data-vip="{{.VIP}}" href="/docs/{{.ID}}">
+{{define "tiles"}}{{range .Cards}}<div class="tile"><a class="card" data-api="{{.ID}}" href="/docs/{{.ID}}">
 <div class="row"><b>{{.Icon}}</b><small>{{.Group}}</small><span>{{.Access}}</span></div>
 <h2>{{.Name}} {{if .Featured}}<small class="stamp">推荐</small>{{else if ge .Last 500}}<small class="stamp">异常</small>{{else if .Calls}}<small class="stamp" data-trend hidden>热门</small>{{end}}</h2><p>{{.Desc}}</p>{{if or (eq .ID "json") (eq .ID "time") (eq .ID "base64")}}<pre>{{.Sample}}</pre>{{end}}
 <small class="telemetry">{{.Calls}} 次调用 · {{if .Last}}成功率 {{.Success}} · {{.Avg}} ms · {{if ge .Last 500}}上次异常{{else}}已响应{{end}}{{else}}暂无测速{{end}}</small><div class="row"><code>{{if .Upload}}POST{{else}}GET{{end}} <em>/v1/{{.ID}}</em></code></div></a><button class="star" aria-pressed="{{selected $.Favorites .ID}}" data-id="{{.ID}}" aria-label="收藏{{.Name}}">☆</button></div>{{end}}{{end}}

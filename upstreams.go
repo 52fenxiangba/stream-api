@@ -5,7 +5,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"net/http"
 	"net/url"
-	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -103,7 +103,7 @@ func saveSources(t *bolt.Tx, r *http.Request) error {
 			if j > 0 && o.Endpoint == "" {
 				continue
 			}
-			if !endpointOK(o.Endpoint) || seen[o.Endpoint] || !regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$").MatchString(o.Param) || len(o.Field) > 150 {
+			if !endpointOK(o.Endpoint) || seen[o.Endpoint] || !apiParamRE.MatchString(o.Param) || len(o.Field) > 150 {
 				return bad
 			}
 			seen[o.Endpoint] = true
@@ -141,7 +141,8 @@ func routed(a API, q string) (any, int) {
 		sourceLock.Lock()
 		retryAt := sourceStats[k].RetryAt
 		sourceLock.Unlock()
-		if retryAt > time.Now().Unix() && pos+1 < len(origins) && endpointOK(origins[pos+1].Endpoint) {
+		hasBackup := slices.ContainsFunc(origins[pos+1:], func(alt Origin) bool { return endpointOK(alt.Endpoint) })
+		if retryAt > time.Now().Unix() && hasBackup {
 			continue
 		}
 		for attempt := 0; attempt <= a.Routing.Retries; attempt++ {
@@ -176,7 +177,19 @@ func routed(a API, q string) (any, int) {
 				v.OK++
 			}
 			if len(sourceStats) >= 4096 && v.Calls == 1 {
-				clear(sourceStats)
+				now := time.Now().Unix()
+				for sk, sv := range sourceStats {
+					if sv.RetryAt <= now && sv.Calls <= 1 {
+						delete(sourceStats, sk)
+					}
+				}
+				if len(sourceStats) >= 4096 {
+					for sk, sv := range sourceStats {
+						if sv.RetryAt <= now {
+							delete(sourceStats, sk)
+						}
+					}
+				}
 			}
 			sourceStats[k] = v
 			sourceLock.Unlock()

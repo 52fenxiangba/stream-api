@@ -146,30 +146,38 @@ func observe(t *bolt.Tx, id string, status int, elapsed int64) error {
 	}
 	return put(t, key, v)
 }
-func sendAlerts() {
-	for v := range alerts {
-		b, _ := json.Marshal(v)
-		res, e := client.Post(hookURL(), "application/json", bytes.NewReader(b))
-		if e != nil {
-			log.Print("通知发送失败")
-			continue
-		}
-		res.Body.Close()
-		if res.StatusCode/100 != 2 {
-			log.Printf("通知返回 %d", res.StatusCode)
+func sendAlerts(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case v := <-alerts:
+			b, _ := json.Marshal(v)
+			res, e := client.Post(hookURL(), "application/json", bytes.NewReader(b))
+			if e != nil {
+				log.Print("通知发送失败")
+				continue
+			}
+			drainAndClose(res.Body)
+			if res.StatusCode/100 != 2 {
+				log.Printf("通知返回 %d", res.StatusCode)
+			}
 		}
 	}
 }
 func healthJSON(w http.ResponseWriter, r *http.Request) {
 	var p Page
 	p.Tab = "health"
-	db.View(func(t *bolt.Tx) error {
+	if e := db.View(func(t *bolt.Tx) error {
 		p.Me = current(t, r)
 		if p.Me.canSee("health") {
 			adminCommunity(t, &p)
 		}
 		return nil
-	})
+	}); e != nil {
+		jsonReply(w, 503, "数据库暂不可用")
+		return
+	}
 	if !p.Me.canSee("health") {
 		jsonReply(w, 403, "需要管理员权限")
 		return

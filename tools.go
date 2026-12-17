@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -199,8 +200,7 @@ func tools(id, q string) (any, int) {
 		return html.EscapeString(q), 200
 	case "unicode":
 		if s, ok := strings.CutPrefix(q, "decode:"); ok {
-			var v string
-			if json.Unmarshal([]byte("\""+s+"\""), &v) == nil {
+			if v, ok := decodeUnicodeEscapes(s); ok {
 				return v, 200
 			}
 			break
@@ -221,38 +221,10 @@ func tools(id, q string) (any, int) {
 			return b.String(), 200
 		}
 	case "xml":
-		var b bytes.Buffer
-		d := xml.NewDecoder(strings.NewReader(q))
-		en := xml.NewEncoder(&b)
-		en.Indent("", "  ")
-		depth, roots := 0, 0
-		for {
-			tok, e := d.RawToken()
-			if e == io.EOF {
-				if depth == 0 && roots == 1 && en.Close() == nil {
-					return b.String(), 200
-				}
-				break
-			}
-			if e != nil || depth > 64 {
-				break
-			}
-			switch v := tok.(type) {
-			case xml.StartElement:
-				if depth == 0 {
-					roots++
-				}
-				depth++
-			case xml.EndElement:
-				depth--
-			case xml.CharData:
-				if depth == 0 && len(bytes.TrimSpace(v)) > 0 {
-					return "根节点外存在文本", 400
-				}
-			}
-			if en.EncodeToken(tok) != nil {
-				break
-			}
+		if out, msg, status := formatXML(q); status == 200 {
+			return out, 200
+		} else if msg != "" {
+			return msg, status
 		}
 	case "password":
 		if n, e := strconv.Atoi(q); e == nil && n >= 16 && n <= 128 {
@@ -261,8 +233,9 @@ func tools(id, q string) (any, int) {
 			return base64.RawURLEncoding.EncodeToString(b)[:n], 200
 		}
 	case "cron":
-		if len(strings.Fields(q)) == 5 && len(q) <= 128 {
-			if s, e := cron.ParseStandard(q); e == nil {
+		fields := strings.Fields(q)
+		if len(fields) == 5 && len(q) <= 128 && !strings.HasPrefix(fields[0], "TZ=") && !strings.HasPrefix(fields[0], "CRON_TZ=") {
+			if s, e := cron.ParseStandard(strings.Join(fields, " ")); e == nil {
 				var v []string
 				for range 5 {
 					now = s.Next(now)
@@ -293,7 +266,7 @@ func tools(id, q string) (any, int) {
 			l := calendar.NewSolarFromYmd(d.Year(), int(d.Month()), d.Day()).GetLunar()
 			return map[string]any{"lunar": l.String(), "weekday": int(d.Weekday()), "term": l.GetJieQi()}, 200
 		}
-		if holiday.GetHolidaysByYear(d.Year()).Len() == 0 {
+		if holiday.GetHolidaysByYear(d.Year()).Len() == 0 || (d.Year() == 2001 && q < "2001-12-29") {
 			return "该年度尚无数据", 404
 		}
 		h := holiday.GetHoliday(q)
@@ -305,4 +278,167 @@ func tools(id, q string) (any, int) {
 		return run(id, q)
 	}
 	return "参数格式有误，请参考文档", 400
+}
+
+func decodeUnicodeEscapes(s string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '\\' && i+5 < len(s) && s[i+1] == 'u' {
+			u1, err := strconv.ParseUint(s[i+2:i+6], 16, 16)
+			if err != nil {
+				return "", false
+			}
+			i += 6
+			r := rune(u1)
+			if utf16.IsSurrogate(r) && r >= 0xD800 && r <= 0xDBFF && i+5 < len(s) && s[i] == '\\' && s[i+1] == 'u' {
+				if u2, err2 := strconv.ParseUint(s[i+2:i+6], 16, 16); err2 == nil && u2 >= 0xDC00 && u2 <= 0xDFFF {
+					r = utf16.DecodeRune(r, rune(u2))
+					i += 6
+				}
+			}
+			b.WriteRune(r)
+			continue
+		}
+		if s[i] == '\\' && i+1 < len(s) && s[i+1] == 'u' {
+			return "", false
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		b.WriteRune(r)
+		i += w
+	}
+	return b.String(), true
+}
+
+func xmlRawName(n xml.Name) string {
+	if n.Space != "" {
+		return n.Space + ":" + n.Local
+	}
+	return n.Local
+}
+
+func formatXML(q string) (string, string, int) {
+	var tokens []xml.Token
+	var stack []string
+	d := xml.NewDecoder(strings.NewReader(q))
+	depth, roots := 0, 0
+	for {
+		tok, e := d.RawToken()
+		if e == io.EOF {
+			if depth != 0 || roots != 1 {
+				return "", "", 400
+			}
+			break
+		}
+		if e != nil || depth > 64 {
+			return "", "", 400
+		}
+		switch v := tok.(type) {
+		case xml.StartElement:
+			if depth == 0 {
+				roots++
+			}
+			depth++
+			stack = append(stack, xmlRawName(v.Name))
+			tokens = append(tokens, v.Copy())
+		case xml.EndElement:
+			if len(stack) == 0 || stack[len(stack)-1] != xmlRawName(v.Name) {
+				return "", "", 400
+			}
+			stack = stack[:len(stack)-1]
+			depth--
+			tokens = append(tokens, v)
+		case xml.CharData:
+			if depth == 0 && len(bytes.TrimSpace(v)) > 0 {
+				return "", "根节点外存在文本", 400
+			}
+			if len(bytes.TrimSpace(v)) > 0 {
+				tokens = append(tokens, xml.CharData(bytes.Clone(v)))
+			}
+		case xml.Comment:
+			tokens = append(tokens, xml.Comment(bytes.Clone(v)))
+		case xml.ProcInst:
+			tokens = append(tokens, v.Copy())
+		case xml.Directive:
+			tokens = append(tokens, xml.Directive(bytes.Clone(v)))
+		}
+	}
+	var b bytes.Buffer
+	indent := 0
+	writeIndent := func(n int) {
+		b.WriteByte('\n')
+		for range n {
+			b.WriteString("  ")
+		}
+	}
+	for i := 0; i < len(tokens); i++ {
+		switch v := tokens[i].(type) {
+		case xml.ProcInst:
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString("<?")
+			b.WriteString(v.Target)
+			if len(v.Inst) > 0 {
+				b.WriteByte(' ')
+				b.Write(v.Inst)
+			}
+			b.WriteString("?>")
+		case xml.Directive:
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString("<!")
+			b.Write(v)
+			b.WriteByte('>')
+		case xml.Comment:
+			if b.Len() > 0 {
+				writeIndent(indent)
+			}
+			b.WriteString("<!--")
+			b.Write(v)
+			b.WriteString("-->")
+		case xml.StartElement:
+			if b.Len() > 0 {
+				writeIndent(indent)
+			}
+			b.WriteByte('<')
+			name := xmlRawName(v.Name)
+			b.WriteString(name)
+			for _, attr := range v.Attr {
+				b.WriteByte(' ')
+				b.WriteString(xmlRawName(attr.Name))
+				b.WriteString(`="`)
+				_ = xml.EscapeText(&b, []byte(attr.Value))
+				b.WriteByte('"')
+			}
+			b.WriteByte('>')
+			if i+2 < len(tokens) {
+				if text, ok := tokens[i+1].(xml.CharData); ok {
+					if end, ok2 := tokens[i+2].(xml.EndElement); ok2 && xmlRawName(end.Name) == name {
+						_ = xml.EscapeText(&b, bytes.TrimSpace(text))
+						b.WriteString("</")
+						b.WriteString(name)
+						b.WriteByte('>')
+						i += 2
+						continue
+					}
+				}
+			}
+			indent++
+		case xml.EndElement:
+			indent--
+			if i > 0 {
+				if _, ok := tokens[i-1].(xml.StartElement); !ok {
+					writeIndent(indent)
+				}
+			}
+			b.WriteString("</")
+			b.WriteString(xmlRawName(v.Name))
+			b.WriteByte('>')
+		case xml.CharData:
+			writeIndent(indent)
+			_ = xml.EscapeText(&b, bytes.TrimSpace(v))
+		}
+	}
+	return b.String(), "", 200
 }

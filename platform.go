@@ -14,6 +14,11 @@ import (
 	"time"
 )
 
+var (
+	groupIconDefaults = map[string]string{"开发工具": "⌘", "编码转换": "⇄", "生活数据": "☀", "图片处理": "▧", "站长工具": "◎", "数学计算": "∑", "时间日期": "◷", "文本处理": "¶", "数据内容": "▤", "开源软件": "◇", "数据序列": "≋", "单位换算": "⇌"}
+	legalNameRE       = regexp.MustCompile(`^[\p{L} ·.'-]+$`)
+)
+
 type CategoryConfig struct {
 	Layout                 string `json:",omitempty"`
 	Body                   string `json:",omitempty"`
@@ -327,7 +332,7 @@ func platformPage(t *bolt.Tx, p *Page) {
 		for _, g := range categories(t, p.Items) {
 			icon := g.Icon
 			if icon == "" {
-				icon = map[string]string{"开发工具": "⌘", "编码转换": "⇄", "生活数据": "☀", "图片处理": "▧", "站长工具": "◎", "数学计算": "∑", "时间日期": "◷", "文本处理": "¶", "数据内容": "▤", "开源软件": "◇", "数据序列": "≋", "单位换算": "⇌"}[g.Name]
+				icon = groupIconDefaults[g.Name]
 			}
 			if icon == "" {
 				icon = "◈"
@@ -372,7 +377,7 @@ func platformAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 	if op == "verify" {
 		v := read[Verification](t, "verify:"+u.Name)
 		name := strings.TrimSpace(f("legal"))
-		if v.State == "待审核" || v.State == "已通过" || len([]rune(name)) < 2 || len([]rune(name)) > 48 || !regexp.MustCompile(`^[\p{L} ·.'-]+$`).MatchString(name) || f("agree") != "1" {
+		if v.State == "待审核" || v.State == "已通过" || len([]rune(name)) < 2 || len([]rune(name)) > 48 || !legalNameRE.MatchString(name) || f("agree") != "1" {
 			return bad
 		}
 		return put(t, "verify:"+u.Name, Verification{Account: u.Name, Legal: name, Ref: rand.Text()[:12], State: "待审核", When: stamp()})
@@ -386,7 +391,7 @@ func platformAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 	case "certify":
 		k := "verify:" + f("id")
 		v := read[Verification](t, k)
-		if v.State != "待审核" || f("ref") != v.Ref || v.Account == u.Name || !passwordOK(u, f("pass")) {
+		if v.State != "待审核" || f("ref") != v.Ref || v.Account == u.Name || !passwordOKReq(u, r, f("pass")) {
 			return bad
 		}
 		switch f("decision") {

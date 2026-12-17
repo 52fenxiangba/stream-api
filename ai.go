@@ -116,7 +116,19 @@ func providerHash(c AIConfig) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Endpoint+"\n"+c.Model)))
 }
 
-var aiClient = &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: publicDial}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var aiClient = &http.Client{
+	Timeout: 60 * time.Second,
+	Transport: &http.Transport{
+		DialContext:           publicDial,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 55 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 func generateCopy(c AIConfig, a API, job *AIJob) CopyText {
 	job.Issue = "请求未完成，费用请核对服务商账单"
@@ -138,7 +150,7 @@ func generateCopy(c AIConfig, a API, job *AIJob) CopyText {
 	if e != nil {
 		return CopyText{}
 	}
-	defer res.Body.Close()
+	defer drainAndClose(res.Body)
 	if res.StatusCode != 200 {
 		job.Issue = fmt.Sprintf("服务商返回 HTTP %d", res.StatusCode)
 		return CopyText{}

@@ -21,6 +21,12 @@ import (
 	"unicode/utf8"
 )
 
+var (
+	acronymsRE   = regexp.MustCompile("[A-Z]{2,}")
+	normNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+	crc64Table   = crc64.MakeTable(crc64.ECMA)
+)
+
 var toolbox = []API{
 	{ID: "words", Name: "词频统计", Group: "文本整理", Icon: "词", Sample: "Go go API", Desc: "按空白分词并忽略大小写，返回词频表。", Field: "按空白分词并忽略大小写，返回词频表"},
 	{ID: "sentences", Name: "中文分句", Group: "文本整理", Icon: "中", Sample: "你好！今天好吗？", Desc: "按中英文句末标点分割文本。", Field: "按中英文句末标点分割文本"},
@@ -89,7 +95,14 @@ func toolboxResult(id, q string) (any, int) {
 		}
 		return m, 200
 	case "sentences":
-		return strings.FieldsFunc(q, func(r rune) bool { return strings.ContainsRune("。！？.!?\n", r) }), 200
+		parts := strings.FieldsFunc(q, func(r rune) bool { return strings.ContainsRune("。！？.!?\n", r) })
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+		return out, 200
 	case "numberlines", "indent":
 		a := strings.Split(q, "\n")
 		n := len(q)
@@ -107,7 +120,7 @@ func toolboxResult(id, q string) (any, int) {
 		}
 		return strings.Join(a, "\n"), 200
 	case "acronyms":
-		return append([]string{}, regexp.MustCompile("[A-Z]{2,}").FindAllString(q, -1)...), 200
+		return append([]string{}, acronymsRE.FindAllString(q, -1)...), 200
 	case "punct":
 		return strings.Map(func(r rune) rune {
 			if unicode.IsPunct(r) {
@@ -116,7 +129,7 @@ func toolboxResult(id, q string) (any, int) {
 			return r
 		}, q), 200
 	case "normalize":
-		return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(q), 200
+		return normNewlines.Replace(q), 200
 	case "wordwrap":
 		n, e := strconv.Atoi(left)
 		if !pair || e != nil || n < 1 || n > 4096 {
@@ -165,7 +178,7 @@ func toolboxResult(id, q string) (any, int) {
 			break
 		}
 		if id == "jsonsort" {
-			b, e := json.Marshal(v)
+			b, e := marshalPlain(v)
 			if e == nil {
 				return string(b), 200
 			}
@@ -291,7 +304,7 @@ func toolboxResult(id, q string) (any, int) {
 	case "sha3":
 		return fmt.Sprintf("%x", sha3.Sum256([]byte(q))), 200
 	case "crc64":
-		return fmt.Sprintf("%016x", crc64.Checksum([]byte(q), crc64.MakeTable(crc64.ECMA))), 200
+		return fmt.Sprintf("%016x", crc64.Checksum([]byte(q), crc64Table)), 200
 	case "utf16":
 		return utf16.Encode([]rune(q)), 200
 	case "pathescape":
@@ -316,6 +329,9 @@ func toolboxResult(id, q string) (any, int) {
 		if id == "weekrange" {
 			d = d.AddDate(0, 0, -(int(d.Weekday())+6)%7)
 			end = d.AddDate(0, 0, 6)
+			if d.Year() < 1 || d.Year() > 9999 || end.Year() < 1 || end.Year() > 9999 {
+				break
+			}
 		}
 		return []string{d.Format(time.DateOnly), end.Format(time.DateOnly)}, 200
 	case "rfcdate":

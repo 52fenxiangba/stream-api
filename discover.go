@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	qr "github.com/skip2/go-qrcode"
 	bolt "go.etcd.io/bbolt"
@@ -16,6 +18,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 )
 
 type termLink struct{ Text, URL string }
@@ -59,18 +62,31 @@ func linkedText(s string, terms []termLink, used map[string]bool) string {
 	}
 	return b.String() + template.HTMLEscapeString(s)
 }
+type cachedShare struct {
+	png  []byte
+	etag string
+}
+
+var (
+	shareCacheMu sync.RWMutex
+	shareCache   = map[string]cachedShare{}
+)
+
 func shareCard(w http.ResponseWriter, r *http.Request) {
 	id, ok := strings.CutSuffix(r.PathValue("id"), ".png")
 	var valid bool
 	if ok {
-		db.View(func(t *bolt.Tx) error {
+		if e := db.View(func(t *bolt.Tx) error {
 			c := pageCatalog(t)
 			if i, found := c.lookup[id]; found {
 				a := c.items[i]
 				valid = !a.NoIndex && !a.Missing && !a.closed()
 			}
 			return nil
-		})
+		}); e != nil {
+			http.Error(w, "目录读取失败", 503)
+			return
+		}
 	}
 	if !valid {
 		http.NotFound(w, r)
@@ -78,6 +94,28 @@ func shareCard(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "HEAD" {
 		w.Header().Set("Content-Type", "image/png")
+		return
+	}
+	cacheKey := base + "\x00" + id
+	shareCacheMu.RLock()
+	cached, hit := shareCache[cacheKey]
+	shareCacheMu.RUnlock()
+	if hit {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		w.Header().Set("ETag", cached.etag)
+		if r.Header.Get("If-None-Match") == cached.etag {
+			w.WriteHeader(304)
+			return
+		}
+		w.Write(cached.png)
+		return
+	}
+	select {
+	case imageSlots <- struct{}{}:
+		defer func() { <-imageSlots }()
+	default:
+		http.Error(w, "图片处理繁忙", 429)
 		return
 	}
 	target := base + "/docs/" + url.PathEscape(id)
@@ -110,7 +148,21 @@ func shareCard(w http.ResponseWriter, r *http.Request) {
 	site, _ := url.Parse(base)
 	label(site.Host, 464, max(1, min(3, 650/(7*max(1, len(site.Host))))), mint)
 	draw.Draw(img, image.Rect(802, 147, 1138, 483), code.Image(336), image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if e := png.Encode(&buf, img); e != nil {
+		http.Error(w, "编码失败", 500)
+		return
+	}
+	pngBytes := buf.Bytes()
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(pngBytes))
+	shareCacheMu.Lock()
+	if len(shareCache) >= 128 {
+		clear(shareCache)
+	}
+	shareCache[cacheKey] = cachedShare{png: pngBytes, etag: etag}
+	shareCacheMu.Unlock()
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	png.Encode(w, img)
+	w.Header().Set("ETag", etag)
+	w.Write(pngBytes)
 }

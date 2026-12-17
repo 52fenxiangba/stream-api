@@ -91,36 +91,52 @@ func (m *Metrics) trackDay(day, prev string, ok bool) {
 	}
 }
 func relatedAPIs(items []API, item API) []API {
-	var choices []API
-	for _, a := range items {
-		if a.ID != item.ID && !a.NoIndex && a.Group == item.Group {
-			choices = append(choices, a)
+	type scoredAPI struct {
+		api   API
+		score int
+	}
+	var terms []string
+	for _, term := range strings.FieldsFunc(item.Keywords+","+item.LongTail, func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
+		if term = strings.TrimSpace(term); len([]rune(term)) >= 2 {
+			terms = append(terms, term)
 		}
 	}
-	score := func(a API) int {
+	access := item.Access()
+	var scored []scoredAPI
+	for _, a := range items {
+		if a.ID == item.ID || a.NoIndex || a.Group != item.Group {
+			continue
+		}
 		n := 0
 		if a.Featured {
 			n++
 		}
-		if a.Access() == item.Access() {
+		if a.Access() == access {
 			n += 2
 		}
 		if a.Last >= 500 {
 			n -= 8
 		}
-		for _, term := range strings.FieldsFunc(item.Keywords+","+item.LongTail, func(r rune) bool { return r == ',' || r == '，' || r == '\n' }) {
-			if term = strings.TrimSpace(term); len([]rune(term)) >= 2 && strings.Contains(a.Name+" "+a.Keywords+" "+a.LongTail, term) {
-				n += 4
+		if len(terms) > 0 {
+			hay := a.Name + " " + a.Keywords + " " + a.LongTail
+			for _, term := range terms {
+				if strings.Contains(hay, term) {
+					n += 4
+				}
 			}
 		}
-		return n
+		scored = append(scored, scoredAPI{api: a, score: n})
 	}
-	sort.SliceStable(choices, func(i, j int) bool {
-		x, y := score(choices[i]), score(choices[j])
-		if x != y {
-			return x > y
+	sort.SliceStable(scored, func(i, j int) bool {
+		if scored[i].score != scored[j].score {
+			return scored[i].score > scored[j].score
 		}
-		return choices[i].Calls > choices[j].Calls
+		return scored[i].api.Calls > scored[j].api.Calls
 	})
-	return choices[:min(5, len(choices))]
+	limit := min(5, len(scored))
+	out := make([]API, limit)
+	for i := 0; i < limit; i++ {
+		out[i] = scored[i].api
+	}
+	return out
 }

@@ -18,12 +18,14 @@ import (
 	qr "github.com/skip2/go-qrcode"
 	bolt "go.etcd.io/bbolt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -92,17 +94,65 @@ func params(v url.Values, request bool) string {
 func epay(v url.Values) string {
 	return fmt.Sprintf("%x", md5.Sum([]byte(params(v, false)+env("EPAY_KEY"))))
 }
-func keyFile(k string) []byte {
-	b, _ := os.ReadFile(env(k))
-	p, _ := pem.Decode(b)
-	if p == nil {
+type cachedRSA struct {
+	modTime int64
+	size    int64
+	key     any
+}
+
+var (
+	rsaCacheMu sync.RWMutex
+	rsaCache   = map[string]cachedRSA{}
+)
+
+func loadRSAKey(envName string, pub bool) any {
+	p := env(envName)
+	if p == "" {
 		return nil
 	}
-	return p.Bytes
+	info, err := os.Stat(p)
+	if err != nil {
+		return nil
+	}
+	cacheKey := envName + "\x00" + p
+	if pub {
+		cacheKey += "\x00pub"
+	}
+	mod := info.ModTime().UnixNano()
+	sz := info.Size()
+	rsaCacheMu.RLock()
+	c, ok := rsaCache[cacheKey]
+	rsaCacheMu.RUnlock()
+	if ok && c.modTime == mod && c.size == sz {
+		return c.key
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return nil
+	}
+	var parsed any
+	if pub {
+		parsed, err = x509.ParsePKIXPublicKey(block.Bytes)
+	} else {
+		parsed, err = x509.ParsePKCS8PrivateKey(block.Bytes)
+	}
+	if err != nil {
+		return nil
+	}
+	rsaCacheMu.Lock()
+	if len(rsaCache) >= 32 {
+		clear(rsaCache)
+	}
+	rsaCache[cacheKey] = cachedRSA{modTime: mod, size: sz, key: parsed}
+	rsaCacheMu.Unlock()
+	return parsed
 }
 func sign(k, s string) string {
-	key, _ := x509.ParsePKCS8PrivateKey(keyFile(k))
-	priv, ok := key.(*rsa.PrivateKey)
+	priv, ok := loadRSAKey(k, false).(*rsa.PrivateKey)
 	if !ok || priv.Size() < 256 {
 		return ""
 	}
@@ -114,8 +164,7 @@ func sign(k, s string) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 func verify(k, s, sig string) bool {
-	key, _ := x509.ParsePKIXPublicKey(keyFile(k))
-	pub, ok := key.(*rsa.PublicKey)
+	pub, ok := loadRSAKey(k, true).(*rsa.PublicKey)
 	if !ok || pub.Size() < 256 {
 		return false
 	}
@@ -136,7 +185,7 @@ func checkout(w http.ResponseWriter, r *http.Request, u User) {
 	notify := base + "/notify/" + c
 	subject := "溪流API" + o.Kind
 	fail := func() {
-		_ = db.Update(func(t *bolt.Tx) error {
+		if e := db.Update(func(t *bolt.Tx) error {
 			key := "order:" + o.ID
 			v := read[Order](t, key)
 			if v.ID == "" || v.Paid {
@@ -144,7 +193,9 @@ func checkout(w http.ResponseWriter, r *http.Request, u User) {
 			}
 			v.CheckoutFailed = true
 			return put(t, key, v)
-		})
+		}); e != nil {
+			log.Print(e)
+		}
 		http.Error(w, "下单失败，请检查商户配置或稍后重试", 502)
 	}
 	if err := db.Update(func(t *bolt.Tx) error {
@@ -324,13 +375,20 @@ func notify(w http.ResponseWriter, r *http.Request) {
 	if c == "wx" {
 		id, trade, amount = wxNotice(r)
 	} else {
+		if c == "alipay" && r.URL.RawQuery != "" {
+			fail()
+			return
+		}
 		if r.ParseForm() != nil {
 			fail()
 			return
 		}
 		v := r.Form
-		for _, values := range v {
-			if len(values) != 1 {
+		if c == "alipay" {
+			v = r.PostForm
+		}
+		for k, values := range v {
+			if len(values) != 1 || (c == "alipay" && strings.ContainsAny(k, "&=")) {
 				fail()
 				return
 			}

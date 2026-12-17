@@ -25,7 +25,7 @@ type result struct {
 }
 
 var cache = map[string]result{}
-var cacheLock sync.Mutex
+var cacheLock sync.RWMutex
 var hitCount, lookupCount atomic.Uint64
 var flight singleflight.Group
 
@@ -34,11 +34,20 @@ func cached(a API, q string, load func() (any, int)) (any, int) {
 		return load()
 	}
 	key := strings.Join([]string{a.ID, a.Endpoint, a.Param, a.FieldPath, fmt.Sprint(a.TTL, a.Routing) + a.CacheRevision, q}, "\x00")
+	now := time.Now()
+	cacheLock.RLock()
+	fast, fastOK := cache[key]
+	cacheLock.RUnlock()
+	if fastOK && now.Before(fast.Expires) {
+		lookupCount.Add(1)
+		hitCount.Add(1)
+		return fast.Data, fast.Status
+	}
 	v, _, _ := flight.Do(key, func() (any, error) {
 		lookupCount.Add(1)
-		cacheLock.Lock()
+		cacheLock.RLock()
 		x, ok := cache[key]
-		cacheLock.Unlock()
+		cacheLock.RUnlock()
 		if ok && time.Now().Before(x.Expires) {
 			hitCount.Add(1)
 			return x, nil
@@ -69,9 +78,17 @@ func cached(a API, q string, load func() (any, int)) (any, int) {
 			if b, e := json.Marshal(d); e == nil && len(b) < 65536 {
 				cacheLock.Lock()
 				if len(cache) >= 512 {
-					for k := range cache {
-						delete(cache, k)
-						break
+					now := time.Now()
+					for k, item := range cache {
+						if now.After(item.Expires) {
+							delete(cache, k)
+						}
+					}
+					if len(cache) >= 512 {
+						for k := range cache {
+							delete(cache, k)
+							break
+						}
 					}
 				}
 				cache[key] = x
@@ -118,7 +135,44 @@ func missing(a API) bool {
 	return false
 }
 
-var domainRE = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+var (
+	domainRE      = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+$`)
+	ghReleaseRE   = regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`)
+	pkgNameRE     = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}$")
+	gomodPathRE   = regexp.MustCompile("^[a-z0-9][a-z0-9.-]+[.][a-z]+(/[a-z0-9][a-z0-9._-]*)+$")
+	doiRE         = regexp.MustCompile("^10[.][0-9]{4,9}/[a-zA-Z0-9_():.-]{1,160}$")
+	exchangeRE    = regexp.MustCompile(`^[A-Z]{3}/[A-Z]{3}$`)
+	latLonRE      = regexp.MustCompile(`^-?[0-9]{1,3}(\.[0-9]+)?,-?[0-9]{1,3}(\.[0-9]+)?$`)
+	localDispatch map[string]func(string) (any, int)
+)
+
+func init() {
+	localDispatch = make(map[string]func(string) (any, int), 480)
+	addSlice := func(items []API, fn func(string, string) (any, int)) {
+		for _, entry := range items {
+			if _, exists := localDispatch[entry.ID]; !exists {
+				id := entry.ID
+				localDispatch[id] = func(q string) (any, int) { return fn(id, q) }
+			}
+		}
+	}
+	addTools := func(items []API, fn func(API, string) (any, int)) {
+		for _, tool := range items {
+			if _, exists := localDispatch[tool.ID]; !exists {
+				t := tool
+				localDispatch[t.ID] = func(q string) (any, int) { return fn(t, q) }
+			}
+		}
+	}
+	addSlice(additions, localPlus)
+	addSlice(utilities, utility)
+	addSlice(toolbox, toolboxResult)
+	addSlice(dataTools, dataTool)
+	addSlice(analysisTools, analysisResult)
+	addTools(workbenchTools, workbenchResult)
+	addTools(seriesTools, seriesResult)
+	addTools(libraryTools, libraryResult)
+}
 
 func siteData(id, q string) (any, int) {
 	if !domainRE.MatchString(q) || !trusted("SITE_DOMAINS", q) {
@@ -138,7 +192,7 @@ func siteData(id, q string) (any, int) {
 	if e != nil {
 		return "HTTPS 请求失败", 502
 	}
-	defer res.Body.Close()
+	defer drainAndClose(res.Body)
 	if id == "ssl" {
 		if res.TLS == nil || len(res.TLS.PeerCertificates) == 0 {
 			return "缺少证书", 502
@@ -202,7 +256,7 @@ func source(a API, q string) (any, int) {
 			endpoint = "https://rdap.verisign.com/" + strings.Split(q, ".")[1] + "/v1/domain/" + q
 			fields = []string{"ldhName", "events", "status"}
 		case "languages", "release":
-			if !regexp.MustCompile(`^[A-Za-z0-9-]{1,39}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`).MatchString(q) {
+			if !ghReleaseRE.MatchString(q) {
 				return "仓库格式错误", 400
 			}
 			endpoint = "https://api.github.com/repos/" + q + "/releases/latest"
@@ -212,7 +266,7 @@ func source(a API, q string) (any, int) {
 				fields = nil
 			}
 		case "downloads", "pypi":
-			if !regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,150}$").MatchString(q) {
+			if !pkgNameRE.MatchString(q) {
 				return "包名格式有误", 400
 			}
 			if a.ID == "downloads" {
@@ -223,7 +277,7 @@ func source(a API, q string) (any, int) {
 				fields = []string{"name", "version", "requires_python", "project_url"}
 			}
 		case "gomod":
-			if len(q) > 200 || !regexp.MustCompile("^[a-z0-9][a-z0-9.-]+[.][a-z]+(/[a-z0-9][a-z0-9._-]*)+$").MatchString(q) {
+			if len(q) > 200 || !gomodPathRE.MatchString(q) {
 				return "请输入小写 Go 模块路径", 400
 			}
 			endpoint = "https://proxy.golang.org/" + q + "/@latest"
@@ -232,7 +286,7 @@ func source(a API, q string) (any, int) {
 			}
 			fields = []string{"Version", "Time"}
 		case "doi":
-			if !regexp.MustCompile("^10[.][0-9]{4,9}/[a-zA-Z0-9_():.-]{1,160}$").MatchString(q) {
+			if !doiRE.MatchString(q) {
 				return "请输入 DOI", 400
 			}
 			endpoint = "https://api.crossref.org/works/" + q
@@ -240,7 +294,7 @@ func source(a API, q string) (any, int) {
 
 		case "exchange":
 			q = strings.ToUpper(q)
-			if !regexp.MustCompile(`^[A-Z]{3}/[A-Z]{3}$`).MatchString(q) {
+			if !exchangeRE.MatchString(q) {
 				return "请填写 USD/EUR 形式的货币对", 400
 			}
 			endpoint = "https://api.frankfurter.dev/v2/rate/" + q
@@ -254,7 +308,7 @@ func source(a API, q string) (any, int) {
 			fields = []string{"selected"}
 		case "weather", "forecast", "air":
 			parts := strings.Split(q, ",")
-			if len(parts) != 2 || !regexp.MustCompile(`^-?[0-9]{1,3}(\.[0-9]+)?,-?[0-9]{1,3}(\.[0-9]+)?$`).MatchString(q) {
+			if len(parts) != 2 || !latLonRE.MatchString(q) {
 				return "请填写纬度,经度", 400
 			}
 			endpoint = "https://customer-api.open-meteo.com/v1/forecast?timezone=auto&current=temperature_2m,relative_humidity_2m,wind_speed_10m"
@@ -266,45 +320,8 @@ func source(a API, q string) (any, int) {
 			}
 			endpoint += "&latitude=" + parts[0] + "&longitude=" + parts[1] + "&apikey=" + url.QueryEscape(env("METEO_KEY"))
 		default:
-			for _, entry := range additions {
-				if entry.ID == a.ID {
-					return localPlus(a.ID, q)
-				}
-			}
-			for _, entry := range utilities {
-				if entry.ID == a.ID {
-					return utility(a.ID, q)
-				}
-			}
-			for _, entry := range toolbox {
-				if entry.ID == a.ID {
-					return toolboxResult(a.ID, q)
-				}
-			}
-			for _, entry := range dataTools {
-				if a.ID == entry.ID {
-					return dataTool(a.ID, q)
-				}
-			}
-			for _, entry := range analysisTools {
-				if a.ID == entry.ID {
-					return analysisResult(a.ID, q)
-				}
-			}
-			for _, tool := range workbenchTools {
-				if a.ID == tool.ID {
-					return workbenchResult(tool, q)
-				}
-			}
-			for _, tool := range seriesTools {
-				if tool.ID == a.ID {
-					return seriesResult(tool, q)
-				}
-			}
-			for _, tool := range libraryTools {
-				if tool.ID == a.ID {
-					return libraryResult(tool, q)
-				}
+			if fn, ok := localDispatch[a.ID]; ok {
+				return fn(q)
 			}
 			return tools(a.ID, q)
 		}
@@ -344,7 +361,7 @@ func fetchJSON(client http.Client, endpoint, alternate, token, path, id string, 
 	res, e := client.Do(req)
 	if alternate != "" && (e != nil || res.StatusCode >= 500) {
 		if res != nil {
-			res.Body.Close()
+			drainAndClose(res.Body)
 		}
 		fallback, err := http.NewRequest("GET", alternate, nil)
 		if err != nil {
@@ -356,7 +373,7 @@ func fetchJSON(client http.Client, endpoint, alternate, token, path, id string, 
 	if e != nil {
 		return "上游连接失败", 502
 	}
-	defer res.Body.Close()
+	defer drainAndClose(res.Body)
 	if res.StatusCode == 404 {
 		return "未找到数据", 404
 	}

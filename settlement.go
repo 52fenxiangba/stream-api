@@ -64,7 +64,7 @@ func resolveRefund(t *bolt.Tx, r *http.Request) error {
 	o := read[Order](t, "order:"+id)
 	proof := strings.TrimSpace(f("proof"))
 	decision := f("decision")
-	if !u.Admin || !o.CanResolve() || o.ID != id || f("confirm") != id || len([]rune(proof)) < 6 || len(proof) > 300 || strings.ContainsAny(proof, "\r\n") || !passwordOK(u, f("pass")) {
+	if !u.Admin || !o.CanResolve() || o.ID != id || f("confirm") != id || len([]rune(proof)) < 6 || len(proof) > 300 || strings.ContainsAny(proof, "\r\n") || !passwordOKReq(u, r, f("pass")) {
 		return fmt.Errorf("请核对管理员密码、订单号、商户凭证和冻结状态")
 	}
 	if decision != "已退款" && decision != "退款失败已解冻" {

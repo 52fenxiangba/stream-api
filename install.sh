@@ -73,7 +73,7 @@ systemctl daemon-reload
 systemctl enable --now stream-api.service
 for i in {1..12}; do
   if curl -fsS --max-time 3 "http://127.0.0.1:$port/openapi.json" -o /dev/null && [[ -s "$app/data/stream.db" ]]; then
-    printf '启动成功。在宝塔将 %s 反代至 http://127.0.0.1:%s\n管理员入口 %s/admin/login，账号 admin。\n初始密码保存在 %s/initial.env，请妥善保存后清空该文件并重启服务。\n' "$site" "$port" "$site" "$app"
+    printf '启动成功。在宝塔将 %s 反代至 http://127.0.0.1:%s（设置 proxy_set_header X-Real-IP $remote_addr; 并在 service.env 添加 TRUST_LOCAL_PROXY=1）\n管理员入口 %s/admin/login，账号 admin。\n初始密码保存在 %s/initial.env，请妥善保存后清空该文件并重启服务。\n' "$site" "$port" "$site" "$app"
     exit 0
   fi
   sleep 1

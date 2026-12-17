@@ -24,6 +24,8 @@ import (
 	"unicode/utf8"
 )
 
+var numbersRE = regexp.MustCompile("[0-9]+")
+
 var utilities = []API{
 	{ID: "reverse", Name: "倒序文本", Group: "文本整理", Icon: "倒", Sample: "山水之间", Desc: "按Unicode码点反转文字。", Field: "示例输入见下方 → 按Unicode码点反转文字"},
 	{ID: "spaces", Name: "合并空白", Group: "文本整理", Icon: "合", Sample: "溪流　　工具", Desc: "合并连续空白并去除首尾空格。", Field: "示例输入见下方 → 合并连续空白并去除首尾空格"},
@@ -96,7 +98,7 @@ func utility(id, q string) (any, int) {
 		}
 		return strings.Join(lines, "\n"), 200
 	case "numbers":
-		return append([]string{}, regexp.MustCompile("[0-9]+").FindAllString(q, -1)...), 200
+		return append([]string{}, numbersRE.FindAllString(q, -1)...), 200
 	case "hanonly":
 		return strings.Map(func(r rune) rune {
 			if unicode.Is(unicode.Han, r) {
@@ -155,7 +157,7 @@ func utility(id, q string) (any, int) {
 	case "unhtml":
 		return html.UnescapeString(q), 200
 	case "jsonquote":
-		b, _ := json.Marshal(q)
+		b, _ := marshalPlain(q)
 		return string(b), 200
 	case "jsontext":
 		var s string
@@ -235,11 +237,34 @@ func utility(id, q string) (any, int) {
 			return rows, 200
 		}
 	case "tocsv":
-		var rows [][]string
-		if json.Unmarshal([]byte(q), &rows) == nil && len(rows) > 0 && !regexp.MustCompile(`(^|[\[,])\s*null\s*[,\]]`).MatchString(q) {
-			var b strings.Builder
-			if csv.NewWriter(&b).WriteAll(rows) == nil {
-				return b.String(), 200
+		var rawRows [][]any
+		if json.Unmarshal([]byte(q), &rawRows) == nil && len(rawRows) > 0 {
+			rows := make([][]string, len(rawRows))
+			valid := true
+			for i, row := range rawRows {
+				if row == nil {
+					valid = false
+					break
+				}
+				cells := make([]string, len(row))
+				for j, cell := range row {
+					s, ok := cell.(string)
+					if !ok {
+						valid = false
+						break
+					}
+					cells[j] = s
+				}
+				if !valid {
+					break
+				}
+				rows[i] = cells
+			}
+			if valid {
+				var b strings.Builder
+				if csv.NewWriter(&b).WriteAll(rows) == nil {
+					return b.String(), 200
+				}
 			}
 		}
 	case "query":

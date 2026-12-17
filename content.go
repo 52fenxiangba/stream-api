@@ -48,7 +48,7 @@ var builtExamples = sync.OnceValue(func() map[string]exampleResult {
 	}
 	for _, a := range catalog {
 		switch a.ID {
-		case "length", "json", "sha256", "base64", "decode", "diff", "uuid", "batch", "time":
+		case "length", "json", "sha256", "base64", "decode", "url", "diff", "uuid", "batch", "time":
 			save(a, tools)
 		case "hex", "unhex", "unbase32", "base32", "sha512", "crc32", "slug", "sort", "unique", "radix", "quote", "poem", "idiom", "meaning", "unurl", "html", "unicode", "compact", "xml", "cron", "unix", "world", "calendar", "holiday":
 			save(a, tools)

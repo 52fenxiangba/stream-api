@@ -1,36 +1,44 @@
 const select=s=>document.querySelector(s)
 const drawer=select('#sidebar'),menu=select('#menu'),shade=select('.backdrop')
 const mobile=matchMedia('(max-width: 820px)')
-function toggle(open){
+function toggle(open,restoreFocus=true){
  document.body.classList.toggle('expanded',open)
  menu.setAttribute('aria-expanded',String(open))
  shade.hidden=!open
  drawer.inert=mobile.matches&&!open
  select('.workspace').inert=open
  if(open)select('#close').focus()
- else if(mobile.matches)menu.focus()
+ else if(restoreFocus&&mobile.matches)menu.focus()
 }
 drawer.inert=mobile.matches
-mobile.onchange=()=>toggle(false)
+mobile.onchange=()=>toggle(false,false)
 menu.onclick=()=>toggle(true)
 select('#close').onclick=shade.onclick=()=>toggle(false)
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!shade.hidden)toggle(false)})
 for(const [input,items] of [['#route-search','#route-list details'],['#filterUsers','#users details'],['#filterAPI','#adminAPIs article']]){
  const el=select(input)
  if(!el)continue
- const rows=[...document.querySelectorAll(items)]
+ const stateSelect=select('#apiState')
+ const rows=[...document.querySelectorAll(items)].map(row=>({
+  el:row,
+  state:row.dataset.state||'',
+  text:[...row.querySelectorAll('small,p,h2,summary')].map(x=>x.textContent.toLowerCase()).join(' ')
+ }))
  const counter=document.createElement('small')
  counter.setAttribute('role','status');el.after(counter)
- el.oninput=()=>{
- let n=0
- for(const row of rows){
- const state=select("#apiState")?.value;const match=(!state||state===row.dataset.state)&&[...row.querySelectorAll('small,p,h2,summary')].some(x=>x.textContent.toLowerCase().includes(el.value.trim().toLowerCase()))
- row.hidden=!match;if(match)n++
+ const runFilter=()=>{
+  const q=el.value.trim().toLowerCase(),state=stateSelect?.value||''
+  let n=0
+  for(const row of rows){
+   const match=(!state||state===row.state)&&(!q||row.text.includes(q))
+   row.el.hidden=!match;if(match)n++
+  }
+  counter.textContent=n+' / '+rows.length
  }
- counter.textContent=n+' / '+rows.length
- }
- if(select("#apiState"))select("#apiState").onchange=el.oninput
- el.oninput()
+ let filterTimer
+ el.oninput=()=>{clearTimeout(filterTimer);filterTimer=setTimeout(runFilter,100)}
+ if(stateSelect)stateSelect.onchange=runFilter
+ runFilter()
 }
 for(const d of document.querySelectorAll('#adminAPIs details'))d.name='edit'
 
@@ -43,22 +51,28 @@ select('#jsonFile')?.addEventListener('change',async e=>{
 if(select('#health')){
  const log=select('#alerts'),table=select('#health'),status=select('#syncStatus')
  function cell(tag,text){const el=document.createElement(tag);el.textContent=text;return el}
+ let timer
  async function refresh(){
- try{
- const res=await fetch('/admin/health.json')
- if(res.status===403){location.replace('/admin/login');return}
- const {data}=await res.json()
- table.replaceChildren(...data.health.map(v=>{
- const row=cell('div','');row.className='healthrow';row.dataset.state=v.State
- row.append(cell('strong',v.Name),cell('span',v.State),cell('small',v.Status?v.Status+' · '+v.Millis+' ms · '+v.At:''))
- return row
- }))
- log.replaceChildren(...(data.alerts||['暂无告警']).map(s=>cell('p',s)))
- status.textContent='最近同步 '+new Date().toLocaleTimeString()
- }catch{status.textContent='同步失败，稍后重试'}
- setTimeout(refresh,15000)
+  clearTimeout(timer)
+  if(document.hidden){timer=setTimeout(refresh,15000);return}
+  try{
+  const res=await fetch('/admin/health.json',{signal:AbortSignal.timeout(10000)})
+  if(res.status===403){location.replace('/admin/login');return}
+  if(!res.ok)throw Error()
+  const {data}=await res.json()
+  table.replaceChildren(...(data.health||[]).map(v=>{
+  const row=cell('div','');row.className='healthrow';row.dataset.state=v.State
+  row.append(cell('strong',v.Name),cell('span',v.State),cell('small',v.Status?v.Status+' · '+v.Millis+' ms · '+v.At:''))
+  return row
+  }))
+  const alertList=data.alerts?.length?data.alerts:['暂无告警']
+  log.replaceChildren(...alertList.map(s=>cell('p',s)))
+  status.textContent='最近同步 '+new Date().toLocaleTimeString()
+  }catch{status.textContent='同步失败，稍后重试'}
+  timer=setTimeout(refresh,15000)
  }
- setTimeout(refresh,15000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+ timer=setTimeout(refresh,15000)
 }
 
 let dragged
@@ -73,10 +87,14 @@ for(const row of document.querySelectorAll('#modules>div')){
 }
 
 if(select('#live')){
+ let liveTimer
  async function updateLive(){
+ clearTimeout(liveTimer)
+ if(document.hidden){liveTimer=setTimeout(updateLive,10000);return}
  try{
- const res=await fetch('/admin/live.json')
+ const res=await fetch('/admin/live.json',{signal:AbortSignal.timeout(10000)})
  if(res.status===403){location.replace('/admin/login');return}
+ if(!res.ok)throw Error()
  const {data}=await res.json()
  select('#liveStamp').textContent=data.At+' · 每 10 秒刷新'
  select('#liveCount').textContent=data.Today.Calls
@@ -92,9 +110,10 @@ if(select('#live')){
  regions.replaceChildren(...(data.Regions||[]).map(v=>{const p=document.createElement('p');p.textContent=v.Region+' · '+v.Calls+' 次';return p}))
  if(!data.Regions?.length)regions.textContent='暂无调用'
  }catch{select('#liveStamp').textContent='刷新失败，稍后重试'}
- setTimeout(updateLive,10000)
+ liveTimer=setTimeout(updateLive,10000)
  }
- setTimeout(updateLive,10000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateLive()})
+ liveTimer=setTimeout(updateLive,10000)
 }
 const frame=select('#previewTheme')
 if(frame){
@@ -138,7 +157,10 @@ if(frame){
   if(!response.ok)throw Error()
   const doc=new DOMParser().parseFromString(await response.text(),'text/html')
   if(!doc.querySelector('.hero'))throw Error()
-  doc.querySelectorAll('script,iframe,object,embed,dialog,meta[http-equiv]').forEach(el=>el.remove())
+  doc.querySelectorAll('script,iframe,object,embed,dialog,base,meta[http-equiv]').forEach(el=>el.remove())
+  for(const el of doc.querySelectorAll('*')){
+   for(const attr of [...el.attributes])if(attr.name.toLowerCase().startsWith('on'))el.removeAttribute(attr.name)
+  }
   doc.body.inert=true
   frame.srcdoc='<!doctype html>'+doc.documentElement.outerHTML
  }).catch(()=>{note.textContent='预览暂不可用，请刷新重试'})
@@ -146,12 +168,12 @@ if(frame){
 
 const batch=select('#bulkForm')
 if(batch){
- const boxes=[...batch.querySelectorAll('[name=ids]')]
- function refreshBatch(){select('#selectedCount').textContent=boxes.filter(x=>x.checked).length}
+ const boxItems=[...batch.querySelectorAll('[name=ids]')].map(box=>({box,row:box.parentNode,text:box.parentNode.textContent.toLowerCase()}))
+ function refreshBatch(){select('#selectedCount').textContent=boxItems.filter(x=>x.box.checked).length}
  batch.onchange=refreshBatch
- select('#bulkQuery').oninput=e=>{for(const box of boxes)box.parentNode.hidden=!box.parentNode.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase())}
- select('#bulkAll').onclick=()=>{for(const box of boxes)if(!box.parentNode.hidden)box.checked=true;refreshBatch()}
- select('#bulkClear').onclick=()=>{for(const box of boxes)box.checked=false;refreshBatch()}
+ select('#bulkQuery').oninput=e=>{const q=e.target.value.trim().toLowerCase();for(const item of boxItems)item.row.hidden=!item.text.includes(q)}
+ select('#bulkAll').onclick=()=>{for(const item of boxItems)if(!item.row.hidden)item.box.checked=true;refreshBatch()}
+ select('#bulkClear').onclick=()=>{for(const item of boxItems)item.box.checked=false;refreshBatch()}
  batch.onsubmit=()=>confirm('对已选的 '+select('#selectedCount').textContent+' 项执行'+batch.elements.mode.selectedOptions[0].textContent+'？包含已选但被筛选隐藏的项目。')
 }
 
@@ -182,7 +204,7 @@ navfind.oninput=()=>{
  for(const link of navlinks)link.hidden=!((link.textContent+' '+link.pathname).toLowerCase().includes(q))
  for(const label of drawer.querySelectorAll('nav small'))label.hidden=!!q
 }
-navfind.onkeydown=e=>{if(e.key==='Enter')navlinks.find(a=>!a.hidden)?.click()}
+navfind.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)navlinks.find(a=>!a.hidden)?.click()}
 for(const label of drawer.querySelectorAll('nav small')){
  const btn=document.createElement('button')
  btn.textContent=label.textContent;btn.type='button';btn.setAttribute('aria-expanded','true')
@@ -212,21 +234,24 @@ try{
 
 const probeFilter=select('#probe-filter')
 if(probeFilter){
- const rows=[...document.querySelectorAll('.probe-list label')]
+ const rows=[...document.querySelectorAll('.probe-list label')].map(row=>({row,input:row.querySelector('input'),text:row.textContent.toLowerCase()}))
  function refreshProbes(){
   const query=probeFilter.value.trim().toLowerCase()
-  for(const row of rows)row.hidden=!row.textContent.toLowerCase().includes(query)
-  const count=rows.filter(row=>row.querySelector('input').checked).length
-  const matches=rows.filter(row=>!row.hidden)
-  const extra=matches.filter(row=>!row.querySelector('input').checked).length
+  let count=0,matchesCount=0,extra=0
+  for(const item of rows){
+   const hidden=!item.text.includes(query)
+   item.row.hidden=hidden
+   if(item.input.checked)count++
+   if(!hidden){matchesCount++;if(!item.input.checked)extra++}
+  }
   const tooMany=count+extra>100
   select('#probe-add').disabled=tooMany||!extra
-  select('#probe-remove').disabled=matches.length===extra
-  select('#probe-count').textContent='匹配 '+matches.length+' 项 · 已选 '+count+' / 100'+(tooMany?' · 请缩小范围':'')
+  select('#probe-remove').disabled=matchesCount===extra
+  select('#probe-count').textContent='匹配 '+matchesCount+' 项 · 已选 '+count+' / 100'+(tooMany?' · 请缩小范围':'')
  }
  for(const id of ['probe-add','probe-remove']){
   select('#'+id).onclick=()=>{
-   for(const row of rows)if(!row.hidden)row.querySelector('input').checked=id==='probe-add'
+   for(const item of rows)if(!item.row.hidden)item.input.checked=id==='probe-add'
    refreshProbes()
   }
  }
@@ -282,13 +307,14 @@ if(findQuery){
     if(!res.ok)throw Error()
     const rows=await res.json()
     if(controller.signal.aborted)return
-    results.replaceChildren(...rows.map(row=>{
+    const safeRows=Array.isArray(rows)?rows.filter(row=>typeof row?.URL==='string'&&row.URL.startsWith('/')):[]
+    results.replaceChildren(...safeRows.map(row=>{
      const a=document.createElement('a')
      a.href=row.URL
      a.textContent=row.Label
      return a
     }))
-    if(!rows.length)results.textContent='没有匹配内容'
+    if(!safeRows.length)results.textContent='没有匹配内容'
    }catch{if(!controller.signal.aborted)results.textContent='搜索失败，请检查登录状态'}
   },220)
  }

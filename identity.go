@@ -34,7 +34,7 @@ func profileAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 	bad := fmt.Errorf("请核对账号、权限及资料")
 	switch op {
 	case "role":
-		if !u.Admin || !passwordOK(u, f("pass")) {
+		if !u.Admin || !passwordOKReq(u, r, f("pass")) {
 			return bad
 		}
 		v := read[User](t, "user:"+strings.ToLower(f("id")))
@@ -60,7 +60,7 @@ func profileAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 	case "bind":
 		via := f("via")
 		addr := contact(via, r)
-		if !configured(via) || addr == "" || u.destination(via) != "" || !passwordOK(u, f("pass")) || !verifyMail("bind:"+u.Name, addr, f("code")) {
+		if !configured(via) || addr == "" || u.destination(via) != "" || !passwordOKReq(u, r, f("pass")) || !verifyMail("bind:"+u.Name, addr, f("code")) {
 			return bad
 		}
 		if err := attachContact(t, &u, via, addr); err != nil {
@@ -222,6 +222,9 @@ func verifyMail(purpose, addr, code string) bool {
 	return ok
 }
 func recoverPassword(t *bolt.Tx, via, addr, code, pass string) error {
+	return recoverPasswordWithContext(t, nil, via, addr, code, pass)
+}
+func recoverPasswordWithContext(t *bolt.Tx, r *http.Request, via, addr, code, pass string) error {
 	bad := fmt.Errorf("请检查验证码、已绑定联系方式及密码，管理账号不支持自助重置")
 	if !configured(via) || modes(t)["recover"] != via || addr == "" || len(pass) < 10 || len(pass) > 128 || !verifyMail("recover", addr, code) {
 		return bad
@@ -240,8 +243,18 @@ func recoverPassword(t *bolt.Tx, via, addr, code, pass string) error {
 			return e
 		}
 	}
-	v.Salt = rand.Text()
-	v.Hash = hash(pass, v.Salt)
+	updatedHash := false
+	if r != nil {
+		if pre, ok := r.Context().Value(prehashedPassKey{}).(prehashedPass); ok && pre.pass == pass {
+			v.Salt = pre.salt
+			v.Hash = pre.hash
+			updatedHash = true
+		}
+	}
+	if !updatedHash {
+		v.Salt = rand.Text()
+		v.Hash = hash(pass, v.Salt)
+	}
 	v.Revision = rand.Text()
 	v.Key = next
 	v.Keys = nil

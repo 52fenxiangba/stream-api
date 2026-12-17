@@ -19,6 +19,11 @@ func apiExports(w http.ResponseWriter, r *http.Request) {
 	if e := db.View(func(t *bolt.Tx) error {
 		name = settings(t).Name
 		for _, a := range list(t) {
+			if a.ID == "title" || a.ID == "favicon" || a.ID == "dns" || a.ID == "ssl" {
+				if !trusted("SITE_DOMAINS", a.Sample) {
+					a.Sample = strings.TrimSpace(strings.Split(env("SITE_DOMAINS"), ",")[0])
+				}
+			}
 			if !a.closed() && !a.Missing && !a.NoIndex {
 				items = append(items, a)
 			}
@@ -58,7 +63,7 @@ func apiExports(w http.ResponseWriter, r *http.Request) {
 			params = append(params, docMap{"name": "X-Max-Fee", "in": "header", "description": "仅按量扣费时必填，单位分", "schema": docMap{"type": "integer", "minimum": 1}})
 			headers = append(headers, docMap{"key": "X-Use-Pack", "value": "1"})
 		}
-		if a.Fee > 0 || a.VIP {
+		if a.Fee > 0 || a.VIP || a.SuperOnly {
 			headers = append(headers, docMap{"key": "X-API-Key", "value": "{{apiKey}}"})
 		}
 		req := docMap{"method": "GET", "description": description, "url": "{{baseUrl}}" + path + "?q=" + url.QueryEscape(a.Sample), "header": headers}
@@ -68,7 +73,7 @@ func apiExports(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			op := docMap{"summary": a.Name, "description": description, "tags": []string{a.Group}, "operationId": method + "_" + a.ID, "responses": docMap{"200": docMap{"description": "成功", "content": docMap{"application/json": docMap{"schema": docMap{"$ref": "#/components/schemas/Result"}}}}, "default": docMap{"description": "请求失败，查看 code 和 data"}}}
-			if a.VIP || a.Fee > 0 {
+			if a.VIP || a.SuperOnly || a.Fee > 0 {
 				op["security"] = []docMap{{"ApiKey": []string{}}}
 			}
 			if len(params) > 0 {

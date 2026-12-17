@@ -1,3 +1,9 @@
+# 溪流 API v4.2.0 验证记录
+
+- 新增 `hardening_test.go`（`TestHardeningPanicsAndDoS`、`TestHardeningToolCorrectness`、`TestHardeningSecurityAndFrontend`）覆盖 0 宽 JPEG 除零、resize 输出像素上限、半透明反预乘、Cron `TZ=` 切片越界、JSON 深层嵌套、验证码/会话隔离、审计日志截断清理、shareCard 缓存/ETag 304、XML 命名空间保留与幂等缩进、TOCSV/Unicode/假期/浮点容差/ISO 代码/跨年边界、CSP 响应头、登出清 Cookie、支付宝回调去 Query、禁用推广人返佣拦截、`isPublicIP` RFC 6890 过滤、`richText` 列表合并与 `findAPI` 缓存刷新。
+- 全量 `go test -count=1 ./...`（7.196s）与 `go vet ./...` 全部通过；`node --check` 检查 `ui/site.js`、`ui/admin.js`、`sdk/stream.mjs` 均通过，Node.js 实测脚本验证 `sdk/stream.mjs` 通过。
+- Windows amd64（`dist/stream-api-v4.2.0.exe`）与 Linux amd64（`dist/stream-api-v4.2.0-linux-amd64`）编译通过；本机临时目录启动 `dist/stream-api-v4.2.0.exe` 验证 `/`、`Content-Security-Policy`、`/docs/json`、`/v1/json`、`/v1/cron`（`TZ=` 返回 400）、`/share/json.png`（17219 字节）及 `/sdk/stream.mjs`、`/sdk/stream_api.py` 均正常响应并安全清理。本机未运行 Python（未执行 `sdk/stream_api.py` 实测），未部署生产站或执行真实支付。
+
 # 溪流 API v4.1.0 验证记录
 
 - TestSEOCenter、TestSEOArchive、TestSEOImages、TestSEOManualLinks 覆盖关键词去重、手写 FAQ 保留、批量补齐、质量提示、标题长度、跨月汇总与保留期限、图片错误响应、背景图版本和手动关联。

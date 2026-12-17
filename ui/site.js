@@ -143,7 +143,7 @@ if(search){
   if(!initial)url.searchParams.delete('page')
   if(selected==='全部')url.searchParams.delete('group');else url.searchParams.set('group',selected)
   if(q)url.searchParams.set('q',search.value.trim());else url.searchParams.delete('q')
-  history.replaceState(null,'',url)
+  try{history.replaceState(null,'',url)}catch{}
   suggest(q)
   cursor=initial&&!q&&selected==='全部'?(Number(pages.dataset.page)-1)*size:0
   pages.hidden=cursor===0
@@ -170,11 +170,13 @@ if(search){
   clear.onclick=()=>{queries=[];saveLocal('queries',queries);showHistory()}
   historyBox.append(clear)
  }
+ let filterTimer
  search.onfocus=showHistory
  search.oninput=e=>{
-  clearTimeout(missTimer);showHistory();filter()
+  clearTimeout(missTimer);clearTimeout(filterTimer);showHistory()
+  filterTimer=setTimeout(()=>filter(),120)
   const q=search.value.trim().toLowerCase()
-  if(e.isComposing||selected!=='全部'||batch.length||q.length<2||q.length>48)return
+  if(e.isComposing||selected!=='全部'||q.length<2||q.length>48)return
   missTimer=setTimeout(()=>{
    if(selected!=='全部'||batch.length||search.value.trim().toLowerCase()!==q||missed.has(q))return
    missed.add(q)
@@ -182,7 +184,9 @@ if(search){
    fetch('/search-hit/miss/'+Math.max(0,n),{method:'POST',headers:{'X-Search':'miss'},referrerPolicy:'no-referrer',keepalive:true}).catch(()=>{})
   },900)
  }
- search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&search.value.trim())suggestions.querySelector('a')?.click()}
+ document.addEventListener('click',e=>{if(!historyBox.hidden&&!e.target.closest('.search,#recent-searches'))historyBox.hidden=true})
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!historyBox.hidden)historyBox.hidden=true})
+ search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&search.value.trim()&&batch.length)suggestions.querySelector('a')?.click()}
  document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.target.matches('input,textarea,select')){e.preventDefault();search.focus()}})
  document.addEventListener('click',event=>{
   const target=event.target.closest('#suggestions a, #library .card')
@@ -195,11 +199,14 @@ if(search){
   const term=[a.ID,a.Name,a.Group,...a.names.slice(2)].findIndex(s=>s.toLowerCase()===q.toLowerCase())
   fetch('/search-hit/'+encodeURIComponent(id),{method:'POST',headers:{'X-Search':'result','X-Term':String(term)},keepalive:true,referrerPolicy:'no-referrer'}).catch(()=>{})
  })
+ let lastStar
+ if(modal)modal.addEventListener('close',()=>{lastStar?.focus();lastStar=null})
  lib.onclick=e=>{
   const b=e.target.closest('.star')
   if(!b)return
   const id=b.dataset.id
   if(modal){
+   lastStar=b
    modal.querySelector('input[name=id]').value=id
    modal.querySelector('h2').textContent=(stars.has(id)?'取消账号收藏 · ':'收藏到账号 · ')+b.getAttribute('aria-label').slice(2)
    modal.showModal();return
@@ -235,16 +242,22 @@ if(search){
  filters.forEach(b=>b.onclick=()=>{selected=b.textContent;filter()})
  filter(true)
 }
-for(const btn of document.querySelectorAll('[data-copy]'))btn.onclick=async()=>{
- const el=document.getElementById(btn.dataset.copy),initial=btn.textContent
- try{await navigator.clipboard.writeText(el.copyText??el.textContent);btn.textContent='已复制'}catch{const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);btn.textContent='已选中，请手动复制'}
- setTimeout(()=>btn.textContent=initial,1600)
+for(const btn of document.querySelectorAll('[data-copy]')){
+ const initial=btn.textContent
+ let copyTimer
+ btn.onclick=async()=>{
+  clearTimeout(copyTimer)
+  const el=document.getElementById(btn.dataset.copy)
+  try{await navigator.clipboard.writeText(el.copyText??el.textContent);btn.textContent='已复制'}catch{const range=document.createRange();range.selectNodeContents(el);getSelection().removeAllRanges();getSelection().addRange(range);btn.textContent='已选中，请手动复制'}
+  copyTimer=setTimeout(()=>btn.textContent=initial,1600)
+ }
 }
 document.querySelector('#debug')?.addEventListener('reset',()=>{
- const out=document.querySelector('#result')
+ const out=document.querySelector('#result'),img=document.querySelector('#preview')
  out.textContent=''
  delete out.copyText
- document.querySelector('#preview').hidden=true
+ img.hidden=true
+ img.removeAttribute('src')
  document.querySelector('[data-copy="result"]').hidden=true
  })
 document.querySelector('#debug')?.addEventListener('submit',async e=>{
@@ -265,10 +278,21 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
  const post=document.querySelector('#method')?.selectedIndex===1,file=fd.has('file')
  const options=file?{method:'POST',headers,body:fd}:post?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{headers}
  const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),{...options,signal:controller.signal})
- const {code,data}=await res.json();status=String(code)
- const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
- if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}
- out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
+ status=String(res.status)
+ const raw=await res.text()
+ let parsed
+ try{parsed=JSON.parse(raw)}catch{}
+ if(parsed&&typeof parsed==='object'&&'data'in parsed){
+  const code=parsed.code??res.status,data=parsed.data
+  status=String(code)
+  const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
+  if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}
+  out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
+ }else{
+  const snippet=raw.slice(0,500)||res.statusText||'响应异常'
+  out.copyText=snippet;copy.hidden=false
+  out.textContent='HTTP '+res.status+' · '+Math.round(performance.now()-start)+' ms\n'+snippet
+ }
  }catch{if(controller.signal.aborted){status='已停止等待';out.textContent='已停止等待，服务端可能仍在处理请求。'}else out.textContent='请求失败，请稍后重试'}finally{cancel.hidden=true;cancel.onclick=null;button.disabled=false;form.querySelector('button[type=reset]').disabled=false
  if(epoch===traceEpoch)addTrace(method,status,Math.round(performance.now()-start),remember&&document.querySelector('#keep-q').checked?fd.get('q'):null)
  }
@@ -279,6 +303,7 @@ if(expandConsole){
  const full=document.createElement('dialog')
  full.className='console-dialog'
  pane.after(full)
+ full.addEventListener('click',e=>{if(e.target===full)full.close()})
  full.onclose=()=>{
   full.before(pane)
   expandConsole.textContent='展开调试'
@@ -320,7 +345,7 @@ if(mailForm){
  try{
  const value=sessionStorage.getItem(key)
  sessionStorage.removeItem(key)
- if(value)for(const el of document.querySelectorAll('.verifySteps input[name="'+field+'"],#email input[name="'+field+'"],#email + article input[name="'+field+'"]'))el.value=value
+ if(value)for(const el of document.querySelectorAll('.verifySteps input[name="'+field+'"],#email input[name="'+field+'"],#email + article input[name="'+field+'"]')){el.value=value;const d=el.closest('details');if(d)d.open=true}
  }catch{}
  }
  }
@@ -440,20 +465,21 @@ if(serviceFilter){
 
 const pulsePanel=document.querySelector('#pulse')
 if(pulsePanel){
- let loading=false
+ let loading=false,lastFetch=0
  async function refreshPulse(){
-  if(document.hidden||loading)return
+  if(document.hidden||loading||Date.now()-lastFetch<15000)return
   loading=true
   try{
    const res=await fetch('/pulse.json',{credentials:'omit',signal:AbortSignal.timeout(10000)})
    if(!res.ok)return
    const {data}=await res.json()
+   lastFetch=Date.now()
    pulsePanel.querySelectorAll('b').forEach((el,i)=>el.textContent=[data.Today,data.Success,data.Quarter][i])
    pulsePanel.querySelector('small').textContent='更新于 '+data.At
   }catch{}finally{loading=false}
  }
  setInterval(refreshPulse,30000)
- document.addEventListener('visibilitychange',refreshPulse)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPulse()})
 }
 
 const readingIndex=document.querySelector('.reading #reading-index')
@@ -471,6 +497,7 @@ if(readingIndex){
  let active,pending=false
  function markChapter(){
   pending=false
+  if(!headings.length||!headings[0]||headings[0].getBoundingClientRect().height===0)return
   let next=0
   for(let i=0;i<headings.length&&headings[i].getBoundingClientRect().top<=120;i++)next=i
   if(scrollY+innerHeight>=document.documentElement.scrollHeight-2)next=headings.length-1

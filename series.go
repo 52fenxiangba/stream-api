@@ -126,7 +126,7 @@ func seriesResult(tool API, q string) (any, int) {
 		for i, line := range lines {
 			r := []rune(line)
 			lengths = append(lengths, len(r))
-			if len(r) > 0 {
+			if strings.TrimSpace(line) != "" {
 				first = append(first, string(r[0]))
 				last = append(last, string(r[len(r)-1]))
 			}

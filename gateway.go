@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,24 +30,69 @@ type Metrics struct {
 	Micros              int64
 }
 
-func definitions(t *bolt.Tx) []API {
+type catalogCacheEntry struct {
+	raw      []byte
+	migrated bool
+	items    []API
+	byID     map[string]API
+}
+
+var (
+	catalogCacheMu sync.RWMutex
+	catalogCache   catalogCacheEntry
+)
+
+func loadCatalogCache(t *bolt.Tx) catalogCacheEntry {
+	raw := t.Bucket([]byte("site")).Get([]byte("catalog"))
+	migrated := read[bool](t, "catalog-v4")
+	catalogCacheMu.RLock()
+	c := catalogCache
+	catalogCacheMu.RUnlock()
+	if c.items != nil && c.migrated == migrated && bytes.Equal(c.raw, raw) {
+		return c
+	}
 	items := append([]API(nil), catalog...)
-	index := map[string]int{}
+	index := make(map[string]int, len(items))
 	for i, a := range items {
 		index[a.ID] = i
 	}
-	migrated := read[bool](t, "catalog-v4")
-	for _, a := range read[[]API](t, "catalog") {
-		if i, ok := index[a.ID]; ok {
-			if !migrated {
-				a.TTL = items[i].TTL
+	if raw != nil {
+		var saved []API
+		if e := json.Unmarshal(raw, &saved); e != nil {
+			panic(e)
+		}
+		for _, a := range saved {
+			if i, ok := index[a.ID]; ok {
+				if !migrated {
+					a.TTL = items[i].TTL
+				}
+				items[i] = a
+			} else {
+				items = append(items, a)
 			}
-			items[i] = a
-		} else {
-			items = append(items, a)
 		}
 	}
-	return items
+	byID := make(map[string]API, len(items))
+	for _, a := range items {
+		byID[a.ID] = a
+	}
+	entry := catalogCacheEntry{
+		raw:      bytes.Clone(raw),
+		migrated: migrated,
+		items:    items,
+		byID:     byID,
+	}
+	catalogCacheMu.Lock()
+	catalogCache = entry
+	catalogCacheMu.Unlock()
+	return entry
+}
+func definitions(t *bolt.Tx) []API {
+	return slices.Clone(loadCatalogCache(t).items)
+}
+func findAPI(t *bolt.Tx, id string) (API, bool) {
+	a, ok := loadCatalogCache(t).byID[id]
+	return a, ok
 }
 func list(t *bolt.Tx) []API {
 	items := definitions(t)
@@ -75,7 +123,10 @@ func list(t *bolt.Tx) []API {
 func jsonReply(w http.ResponseWriter, s int, d any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(s)
-	json.NewEncoder(w).Encode(map[string]any{"code": s, "data": d})
+	json.NewEncoder(w).Encode(struct {
+		Code int `json:"code"`
+		Data any `json:"data"`
+	}{s, d})
 }
 func input(a API, r *http.Request) (any, int) {
 	if a.ID == "ip" {
@@ -188,12 +239,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 			return errMaintenance
 		}
 		user = current(t, r)
-		for _, v := range definitions(t) {
-			if v.ID == id {
-				a = v
-				break
-			}
-		}
+		a, _ = findAPI(t, id)
 		if a.ID == "" || a.closed() || missing(a) {
 			return nil
 		}
@@ -334,7 +380,7 @@ func event(t *bolt.Tx, key, line string) error {
 		}
 	}
 	lines := read[[]string](t, key)
-	lines = append([]string{time.Now().In(zone).Format(time.DateTime) + " · " + line}, lines...)
+	lines = append([]string{time.Now().In(zone).Format(time.DateTime) + " · " + cleanLine(line, 512)}, lines...)
 	return put(t, key, lines[:min(100, len(lines))])
 }
 

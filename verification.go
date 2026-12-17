@@ -62,7 +62,7 @@ func loginScene(u User) string {
 	return "login"
 }
 func saveModes(t *bolt.Tx, u User, r *http.Request) error {
-	if !u.Admin || !passwordOK(u, r.PostFormValue("pass")) {
+	if !u.Admin || !passwordOKReq(u, r, r.PostFormValue("pass")) {
 		return fmt.Errorf("需要主管理员密码")
 	}
 	m := map[string]string{}
@@ -206,7 +206,7 @@ func deliverSMS(phone, code string) error {
 	if e != nil {
 		return bad
 	}
-	defer res.Body.Close()
+	defer drainAndClose(res.Body)
 	var result struct{ Code string }
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 32768)).Decode(&result) != nil || result.Code != "OK" {
 		return bad

@@ -119,6 +119,12 @@ func (o Order) postCommission(t *bolt.Tx, sign int, reason string) error {
 	if n == "" || n == o.Owner || o.Kind != "充值" {
 		return fmt.Errorf("返佣订单异常")
 	}
+	if sign > 0 {
+		promoter := read[User](t, "user:"+n)
+		if promoter.Name == "" || promoter.Disabled || promoter.Staff() {
+			return nil
+		}
+	}
 	delta := sign * o.Commission
 	key := "revenue:" + today()
 	v := read[Revenue](t, key)

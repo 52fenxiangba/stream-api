@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var updated = "2026-12-16"
+var updated = "2026-12-17"
 
 func robots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
@@ -21,7 +21,10 @@ var minute int64
 var mu sync.Mutex
 
 func remoteIP(r *http.Request) string {
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || ip == "" {
+		ip = strings.TrimSpace(r.RemoteAddr)
+	}
 	if env("TRUST_LOCAL_PROXY") == "1" && net.ParseIP(ip).IsLoopback() {
 		if real := net.ParseIP(r.Header.Get("X-Real-IP")); real != nil {
 			ip = real.String()
@@ -43,8 +46,11 @@ func allowed(r *http.Request) bool {
 	defer mu.Unlock()
 	now := time.Now().Unix() / 60
 	if minute != now {
-		clear(requests)
+		requests = make(map[string]int)
 		minute = now
+	}
+	if _, exists := requests[ip]; !exists && len(requests) >= 50000 {
+		return false
 	}
 	requests[ip]++
 	return requests[ip] <= limit

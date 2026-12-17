@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -45,6 +46,44 @@ func scanAndSave(external, daily bool) {
 		log.Print(err)
 	}
 }
+var blockedIPv4Prefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+func isPublicIP(ip net.IP) bool {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
+	if !addr.Is4() {
+		return false
+	}
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return false
+	}
+	for _, p := range blockedIPv4Prefixes {
+		if p.Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
 func publicDial(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || port != "80" && port != "443" {
@@ -54,12 +93,12 @@ func publicDial(ctx context.Context, network, address string) (net.Conn, error) 
 	if err != nil {
 		return nil, err
 	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
 	for _, ip := range ips {
-		b := ip.To4()
-		if b == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || b[0] == 0 || b[0] >= 224 || b[0] == 100 && b[1]&192 == 64 || b[0] == 198 && b[1]&254 == 18 {
+		if !isPublicIP(ip) {
 			continue
 		}
-		return (&net.Dialer{}).DialContext(ctx, "tcp4", net.JoinHostPort(ip.String(), port))
+		return dialer.DialContext(ctx, "tcp4", net.JoinHostPort(ip.String(), port))
 	}
 	return nil, fmt.Errorf("无公网地址")
 }
@@ -188,11 +227,12 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 		check(p.Path, "描述", desc)
 	}
 	client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: publicDial, DisableKeepAlives: true}, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) > 4 || r.URL.User != nil {
+		if len(via) > 4 || r.URL.User != nil || (len(via) > 0 && via[len(via)-1].URL.Scheme == "https" && r.URL.Scheme != "https") {
 			return http.ErrUseLastResponse
 		}
 		return nil
 	}}
+	extChecked := 0
 	for target, from := range links {
 		isImage := images[target] != ""
 		if isImage {
@@ -209,13 +249,14 @@ func inspectPages(m *http.ServeMux, pages []IndexPage, external bool) SEOReport 
 			mime = w.Header().Get("Content-Type")
 		} else {
 			s.External++
-			if !external {
+			if !external || extChecked >= 200 {
 				continue
 			}
+			extChecked++
 			if res, e := client.Head(target); e == nil {
 				code = res.StatusCode
 				mime = res.Header.Get("Content-Type")
-				res.Body.Close()
+				drainAndClose(res.Body)
 			}
 		}
 		mime = strings.ToLower(strings.TrimSpace(strings.SplitN(mime, ";", 2)[0]))

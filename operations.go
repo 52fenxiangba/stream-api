@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/hex"
@@ -280,43 +281,56 @@ func probeOnce() error {
 	}
 	return nil
 }
-func maintenanceLoop() {
+func maintenanceLoop(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
 	for {
-		if env("AUTO_BACKUP") == "1" {
-			if e := snapshot("backups", true); e != nil {
-				log.Print(e)
-				if err := db.Update(backupFailure); err != nil {
-					log.Print(err)
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("维护任务单轮异常: %v", rec)
+				}
+			}()
+			if env("AUTO_BACKUP") == "1" {
+				if e := snapshot("backups", true); e != nil {
+					log.Print(e)
+					if err := db.Update(backupFailure); err != nil {
+						log.Print(err)
+					}
 				}
 			}
-		}
-		if _, _, e := mapSnapshot(); e != nil {
-			log.Print(e)
-		}
-		if e := pushNow(); e != nil {
-			log.Print(e)
-		}
-		if e := pushPages(); e != nil {
-			log.Print(e)
-		}
-		if e := db.Update(func(t *bolt.Tx) error {
-			if err := archiveReports(t, trafficDate()); err != nil {
-				return err
-			}
-			return expiryNotices(t, time.Now())
-		}); e != nil {
-			log.Print(e)
-		}
-		scheduleSEO()
-		if aiConfig().Ready() {
-			if e := db.Update(queueTutorial); e != nil {
+			if _, _, e := mapSnapshot(); e != nil {
 				log.Print(e)
 			}
+			if e := pushNow(); e != nil {
+				log.Print(e)
+			}
+			if e := pushPages(); e != nil {
+				log.Print(e)
+			}
+			if e := db.Update(func(t *bolt.Tx) error {
+				if err := archiveReports(t, trafficDate()); err != nil {
+					return err
+				}
+				return expiryNotices(t, time.Now())
+			}); e != nil {
+				log.Print(e)
+			}
+			scheduleSEO()
+			if aiConfig().Ready() {
+				if e := db.Update(queueTutorial); e != nil {
+					log.Print(e)
+				}
+			}
+			if e := probeOnce(); e != nil {
+				log.Print(e)
+			}
+		}()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
-		if e := probeOnce(); e != nil {
-			log.Print(e)
-		}
-		time.Sleep(5 * time.Minute)
 	}
 }
 
@@ -471,7 +485,7 @@ func changeVersion(op string) error {
 		if e != nil {
 			return fmt.Errorf("下载失败")
 		}
-		defer res.Body.Close()
+		defer drainAndClose(res.Body)
 		if res.StatusCode != 200 {
 			return fmt.Errorf("更新源状态 %d", res.StatusCode)
 		}

@@ -62,7 +62,7 @@ func pushNow() error {
 	status := 0
 	if e == nil {
 		status = res.StatusCode
-		res.Body.Close()
+		drainAndClose(res.Body)
 	}
 	return db.Update(func(t *bolt.Tx) error {
 		if status != 200 && status != 202 {

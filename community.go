@@ -85,7 +85,7 @@ func awardInvite(t *bolt.Tx, u User, code string) error {
 func (l Listing) validate() error {
 	u, e := url.Parse(l.Endpoint)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(l.Endpoint) > 512 ||
-		!regexp.MustCompile("^[a-z][a-z0-9-]{1,30}$").MatchString(l.ID) || !regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$").MatchString(l.Param) ||
+		!newAPIIDRE.MatchString(l.ID) || !apiParamRE.MatchString(l.Param) ||
 		strings.TrimSpace(l.Name) == "" || len([]rune(l.Name)) > 18 || strings.TrimSpace(l.Group) == "" || len([]rune(l.Group)) > 14 || strings.ContainsAny(l.Group, "/?#\\") ||
 		strings.TrimSpace(l.Desc) == "" || len([]rune(l.Desc)) > 200 || l.Field == "" || len(l.Field) > 500 || len(l.Sample) > 1024 || len(l.FieldPath) > 150 || strings.ContainsAny(l.Sample, "'\r\n") || l.TTL < 0 || l.TTL > 86400 {
 		return fmt.Errorf("请检查接口路径、HTTPS 地址、参数及长度")
@@ -276,7 +276,7 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		}
 		if r.PostForm.Has("accent") {
 			color := ""
-			if f("custom") == "1" {
+			if f("custom") != "" {
 				color = f("accent")
 				if !regexp.MustCompile("^#[0-9a-fA-F]{6}$").MatchString(color) {
 					return invalid
@@ -294,14 +294,16 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 }
 func communityPage(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Theme = read[string](t, "theme")
-	for _, a := range p.Items {
-		if l := findTutorial(a.ID); l.ID != "" && !a.NoIndex {
-			p.Lessons = append(p.Lessons, l)
-			if r.PathValue("lesson") == a.ID {
-				p.Lesson = l
-				p.Title = l.Title
-				p.Desc = l.Intro
-				p.Item = a
+	if p.Path == "/guide" || r.PathValue("lesson") != "" {
+		for _, a := range p.Items {
+			if l := findTutorial(a.ID); l.ID != "" && !a.NoIndex {
+				p.Lessons = append(p.Lessons, l)
+				if r.PathValue("lesson") == a.ID {
+					p.Lesson = l
+					p.Title = l.Title
+					p.Desc = l.Intro
+					p.Item = a
+				}
 			}
 		}
 	}
@@ -389,15 +391,17 @@ func builtin(id string) bool {
 func categoryURL(g string) string { return "/category/" + url.PathEscape(g) }
 func exportListings(w http.ResponseWriter) {
 	out := []TransferAPI{}
-	db.View(func(t *bolt.Tx) error {
+	if e := db.View(func(t *bolt.Tx) error {
 		for _, a := range definitions(t) {
 			if a.Endpoint != "" && !builtin(a.ID) {
 				out = append(out, transferAPI(a))
-
 			}
 		}
 		return nil
-	})
+	}); e != nil {
+		http.Error(w, "数据库暂不可用", 503)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", "attachment; filename=interfaces.json")
 	json.NewEncoder(w).Encode(out)

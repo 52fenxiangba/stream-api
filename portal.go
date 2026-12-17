@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
@@ -93,6 +94,13 @@ func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Title = "接口运行状态"
 		p.Desc = "查看溪流 API 各接口的最近响应状态、耗时和过去十四天可用率，了解服务运行情况。"
 		p.StatusID = r.URL.Query().Get("api")
+		autoPauseOn := read[bool](t, "autoPause")
+		probeSet := map[string]bool{}
+		if autoPauseOn {
+			for _, pid := range read[[]string](t, "probes") {
+				probeSet[pid] = true
+			}
+		}
 		for _, a := range p.Items {
 			if a.NoIndex {
 				continue
@@ -109,7 +117,7 @@ func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
 			if h.State == "" {
 				h.State = "暂无样本"
 			}
-			if paused(t, a.ID) {
+			if autoPauseOn && probeSet[a.ID] && h.State == "故障" {
 				h.State = "自动暂停"
 			}
 			switch h.State {
@@ -388,19 +396,30 @@ func flushNotices(send func(string, string, string) error) error {
 	}
 	return nil
 }
-func sendNotices() {
+func sendNotices(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
-		if e := flushNotices(deliverMessage); e != nil {
-			log.Print("邮件提醒队列读取失败")
-		}
+		func() {
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("邮件提醒单轮异常: %v", rec)
+				}
+			}()
+			if e := flushNotices(deliverMessage); e != nil {
+				log.Print("邮件提醒队列读取失败")
+			}
+		}()
 		select {
+		case <-ctx.Done():
+			return
 		case <-ticker.C:
 		case <-notices:
 		}
 	}
 }
+
+var richPrefixes = []struct{ prefix, tag string }{{"## ", "h2"}, {"> ", "blockquote"}, {"- ", "li"}}
 func richText(s string, links ...[]termLink) template.HTML {
 	var terms []termLink
 	if len(links) > 0 {
@@ -409,6 +428,13 @@ func richText(s string, links ...[]termLink) template.HTML {
 	used := map[string]bool{}
 	var b, toc strings.Builder
 	sections, blocks := 0, 0
+	inList := false
+	closeList := func() {
+		if inList {
+			b.WriteString("</ul>")
+			inList = false
+		}
+	}
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -418,6 +444,7 @@ func richText(s string, links ...[]termLink) template.HTML {
 				end++
 			}
 			if end < len(lines) {
+				closeList()
 				blocks++
 				code := template.HTMLEscapeString(strings.Join(lines[i+1:end], "\n"))
 				lang := template.HTMLEscapeString(strings.TrimSpace(line[3:]))
@@ -426,16 +453,25 @@ func richText(s string, links ...[]termLink) template.HTML {
 				continue
 			}
 		}
+		if strings.TrimSpace(line) == "" {
+			closeList()
+			continue
+		}
 		tag := "p"
-		for prefix, name := range map[string]string{"## ": "h2", "> ": "blockquote", "- ": "li"} {
-			if strings.HasPrefix(line, prefix) {
-				line = strings.TrimPrefix(line, prefix)
-				tag = name
+		for _, item := range richPrefixes {
+			if strings.HasPrefix(line, item.prefix) {
+				line = strings.TrimPrefix(line, item.prefix)
+				tag = item.tag
 				break
 			}
 		}
 		if tag == "li" {
-			b.WriteString("<ul>")
+			if !inList {
+				b.WriteString("<ul>")
+				inList = true
+			}
+		} else {
+			closeList()
 		}
 		if tag == "h2" {
 			sections++
@@ -461,10 +497,8 @@ func richText(s string, links ...[]termLink) template.HTML {
 			}
 		}
 		fmt.Fprintf(&b, "</%s>", tag)
-		if tag == "li" {
-			b.WriteString("</ul>")
-		}
 	}
+	closeList()
 	if sections >= 2 {
 		return template.HTML("<details id=\"reading-index\" class=\"contents\" open><summary>本文目录</summary><ol>" + toc.String() + "</ol></details>" + b.String())
 	}

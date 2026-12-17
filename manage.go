@@ -6,6 +6,7 @@ import (
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -30,6 +31,22 @@ func plans(t *bolt.Tx) []Plan {
 type Card struct {
 	Type  string
 	Value int
+}
+
+var (
+	newAPIIDRE = regexp.MustCompile("^[a-z][a-z0-9-]{1,30}$")
+	apiParamRE = regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$")
+)
+
+func validLogoURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	if len(raw) > 512 || strings.ContainsAny(raw, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
 }
 
 func cardID(s string) string { return fmt.Sprintf("voucher:%x", sha256.Sum256([]byte(s))) }
@@ -165,7 +182,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		return bad
 	case "settings":
 		s := Settings{Name: f("brand"), Title: f("title"), Desc: f("desc"), Keywords: f("keywords"), Notice: f("notice"), Popup: f("popup"), Contact: f("contact"), ICP: f("icp"), Logo: f("logo"), Maintenance: f("maintenance") != ""}
-		if s.Name == "" || len([]rune(s.Name)) > 10 || s.Title == "" || len([]rune(s.Title+" - "+s.Name)) > 32 || s.Desc == "" || len([]rune(s.Desc)) > 200 || s.Logo != "" && !strings.HasPrefix(s.Logo, "https://") {
+		if s.Name == "" || len([]rune(s.Name)) > 10 || s.Title == "" || len([]rune(s.Title+" - "+s.Name)) > 32 || s.Desc == "" || len([]rune(s.Desc)) > 200 || !validLogoURL(s.Logo) {
 			return bad
 		}
 		return put(t, "settings", s)
@@ -179,7 +196,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 			}
 		}
 		if op == "new" {
-			if i >= 0 || !regexp.MustCompile("^[a-z][a-z0-9-]{1,30}$").MatchString(id) || len(items)-len(catalog) >= 100 {
+			if i >= 0 || !newAPIIDRE.MatchString(id) || len(items)-len(catalog) >= 100 {
 				return bad
 			}
 			i = len(items)
@@ -220,7 +237,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 			a.FieldPath = f("fieldpath")
 			a.Sample = f("sample")
 			a.Field = f("field")
-			if !endpointOK(a.Endpoint) || !regexp.MustCompile("^[a-zA-Z0-9_-]{1,32}$").MatchString(a.Param) || a.Field == "" || strings.ContainsAny(a.Sample, "'\r\n") {
+			if !endpointOK(a.Endpoint) || !apiParamRE.MatchString(a.Param) || a.Field == "" || strings.ContainsAny(a.Sample, "'\r\n") {
 				return bad
 			}
 		}

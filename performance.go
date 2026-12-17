@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
+	"golang.org/x/sync/singleflight"
+	"log"
 	"mime"
 	"net/http"
 	"path"
@@ -42,6 +44,7 @@ type catalogSnapshot struct {
 }
 
 var snapshotCache atomic.Pointer[catalogSnapshot]
+var snapshotFlight singleflight.Group
 var cacheReads, cacheHits atomic.Int64
 
 // Shared only by read-only page handlers. Account information is read separately.
@@ -51,13 +54,27 @@ func pageCatalog(t *bolt.Tx) *catalogSnapshot {
 		cacheHits.Add(1)
 		return old
 	}
-	c := &catalogSnapshot{owner: t.DB(), revision: t.ID(), items: list(t)}
-	c.lookup = make(map[string]int, len(c.items))
-	for i, a := range c.items {
-		c.lookup[a.ID] = i
-	}
-	snapshotCache.Store(c)
-	return c
+	key := fmt.Sprintf("%p:%d", t.DB(), t.ID())
+	v, _, _ := snapshotFlight.Do(key, func() (any, error) {
+		if old := snapshotCache.Load(); old != nil && old.owner == t.DB() && old.revision == t.ID() {
+			return old, nil
+		}
+		c := &catalogSnapshot{owner: t.DB(), revision: t.ID(), items: list(t)}
+		c.lookup = make(map[string]int, len(c.items))
+		for i, a := range c.items {
+			c.lookup[a.ID] = i
+		}
+		for {
+			old := snapshotCache.Load()
+			if old != nil && old.owner == c.owner && old.revision >= c.revision {
+				return old, nil
+			}
+			if snapshotCache.CompareAndSwap(old, c) {
+				return c, nil
+			}
+		}
+	})
+	return v.(*catalogSnapshot)
 }
 func (c *catalogSnapshot) prepareRows() {
 	c.once.Do(func() {
@@ -131,7 +148,7 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(404)
 	query := strings.ToLower(path.Base(r.URL.Path))
 	p := Page{}
-	db.View(func(t *bolt.Tx) error {
+	if e := db.View(func(t *bolt.Tx) error {
 		p.Site = settings(t)
 		var other []API
 		for _, a := range pageCatalog(t).items {
@@ -148,7 +165,9 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 		p.Cards = append(p.Cards, other...)
 		p.Cards = p.Cards[:min(4, len(p.Cards))]
 		return nil
-	})
+	}); e != nil {
+		log.Print(e)
+	}
 	tpl.ExecuteTemplate(w, "missing.html", p)
 }
 
@@ -166,10 +185,17 @@ var perfRows = [...]routeReport{{Label: "首页"}, {Label: "目录分批加载"}
 
 type countedResponse struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
-func (w *countedResponse) WriteHeader(code int)        { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *countedResponse) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.status = code
+		w.wroteHeader = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
 func (w *countedResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func measure(r *http.Request, w *countedResponse, start time.Time) {
 	elapsed := time.Since(start).Microseconds()
@@ -220,9 +246,17 @@ func staticAsset(file string) http.HandlerFunc {
 	z := gzip.NewWriter(&buf)
 	z.Write(raw)
 	z.Close()
+	contentType := map[string]string{
+		".css": "text/css; charset=utf-8",
+		".js":  "application/javascript; charset=utf-8",
+		".svg": "image/svg+xml",
+	}[path.Ext(file)]
+	if contentType == "" {
+		contentType = mime.TypeByExtension(path.Ext(file))
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Type", mime.TypeByExtension(path.Ext(file)))
+		h.Set("Content-Type", contentType)
 		h.Set("Vary", "Accept-Encoding")
 		h.Set("Cache-Control", "public, no-cache")
 		if r.URL.Query().Get("v") == releaseVersion {

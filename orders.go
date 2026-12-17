@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -206,18 +208,30 @@ func reconcile(r *http.Request) error {
 func stamp() string { return time.Now().In(zone).Format(time.DateTime) }
 
 // pollPending only queries unsettled orders. It never initiates refunds.
-func pollPending() {
-	for range time.Tick(10 * time.Minute) {
+func pollPending(ctx context.Context) {
+	ticker := time.NewTicker(10 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		var pending []Order
 		cutoff := time.Now().In(zone).Add(-24 * time.Hour).Format(time.DateTime)
 		if e := db.View(func(t *bolt.Tx) error {
 			pending = pendingOrders(t, cutoff)
 			return nil
 		}); e != nil {
+			log.Print(e)
 			continue
 		}
 		for _, o := range pending {
-			time.Sleep(time.Second)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
 			trade, amount, ok := remoteOrder(o, "check")
 			if !ok {
 				continue
@@ -229,7 +243,9 @@ func pollPending() {
 				err = settle(o.Channel, o.ID, trade, amount)
 			}
 			if err != nil {
-				db.Update(func(t *bolt.Tx) error { return event(t, "audit", "自动核对异常 "+o.ID) })
+				if e := db.Update(func(t *bolt.Tx) error { return event(t, "audit", "自动核对异常 "+o.ID) }); e != nil {
+					log.Print(e)
+				}
 			}
 		}
 	}

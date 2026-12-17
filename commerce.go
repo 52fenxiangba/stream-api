@@ -55,10 +55,10 @@ func commercePage(t *bolt.Tx, p *Page) {
 	}
 	if p.Item.Fee > 0 {
 		p.Meter = read[Meter](t, "meter:"+p.Item.ID)
-		p.TrialLeft = max(0, p.Meter.Trials-read[int](t, "trial:"+n+":"+p.Item.ID))
-		p.PassEnd = passEnd(t, n, p.Item.ID)
 	}
 	if p.Item.Fee > 0 && n != "" {
+		p.TrialLeft = max(0, p.Meter.Trials-read[int](t, "trial:"+n+":"+p.Item.ID))
+		p.PassEnd = passEnd(t, n, p.Item.ID)
 		p.Remaining = read[int](t, packKey(n, p.Item.ID))
 		if p.Token == "" {
 			challenge(p)
@@ -207,7 +207,7 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 			if !u.Admin {
 				return bad
 			}
-			if !passwordOK(u, f("pass")) {
+			if !passwordOKReq(u, r, f("pass")) {
 				return fmt.Errorf("管理员密码错误")
 			}
 			switch f("result") {

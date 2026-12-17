@@ -9,6 +9,8 @@ import (
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -66,7 +68,32 @@ func uuid() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-var client = http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var (
+	githubRepoRE = regexp.MustCompile(`^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,99}$`)
+	npmPkgRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,213}$`)
+	currencyRE   = regexp.MustCompile("^[A-Z]{3}$")
+)
+
+func drainAndClose(rc io.ReadCloser) {
+	if rc == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(rc, 4096))
+	_ = rc.Close()
+}
+
+var defaultTransport = &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          128,
+	MaxIdleConnsPerHost:   32,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   5 * time.Second,
+	ExpectContinueTimeout: time.Second,
+}
+
+var client = http.Client{Timeout: 6 * time.Second, Transport: defaultTransport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func run(id, q string) (any, int) {
 	if len(q) > 4096 || q == "" && id != "time" && id != "uuid" {
@@ -77,17 +104,17 @@ func run(id, q string) (any, int) {
 		endpoint := "https://registry.npmjs.org/" + q + "/latest"
 		fields := []string{"name", "version", "license"}
 		if id == "github" {
-			if !regexp.MustCompile(`^[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,99}$`).MatchString(q) {
+			if !githubRepoRE.MatchString(q) {
 				break
 			}
 			endpoint = "https://api.github.com/repos/" + q
 			fields = []string{"full_name", "language", "stargazers_count", "forks_count"}
-		} else if !regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,213}$`).MatchString(q) {
+		} else if !npmPkgRE.MatchString(q) {
 			break
 		}
 		res, err := client.Get(endpoint)
 		if err == nil {
-			defer res.Body.Close()
+			defer drainAndClose(res.Body)
 			if res.StatusCode == 404 {
 				return "未找到对应资源", 404
 			}
@@ -103,12 +130,12 @@ func run(id, q string) (any, int) {
 		return "上游服务暂不可用", 502
 	case "rate":
 		q = strings.ToUpper(q)
-		if !regexp.MustCompile("^[A-Z]{3}$").MatchString(q) || q == "CNY" {
+		if !currencyRE.MatchString(q) || q == "CNY" {
 			break
 		}
 		r, e := client.Get("https://api.frankfurter.dev/v2/rate/" + q + "/CNY")
 		if e == nil {
-			defer r.Body.Close()
+			defer drainAndClose(r.Body)
 			var v struct {
 				Date, Base, Quote string
 				Rate              float64
@@ -122,8 +149,14 @@ func run(id, q string) (any, int) {
 		}
 		return "汇率服务暂不可用", 502
 	case "json":
+		if !jsonDepthOK(q, 64) {
+			return "JSON 嵌套过深", 400
+		}
 		var b bytes.Buffer
 		if json.Indent(&b, []byte(q), "", "  ") == nil {
+			if b.Len() > 65536 {
+				return "格式化结果过大", 400
+			}
 			return b.String(), 200
 		}
 	case "uuid":
@@ -161,6 +194,61 @@ func run(id, q string) (any, int) {
 		return map[string]int{"chars": len([]rune(q)), "bytes": len(q), "lines": strings.Count(q, "\n") + 1}, 200
 	}
 	return "参数格式有误，请参考文档示例", 400
+}
+
+func jsonDepthOK(s string, maxDepth int) bool {
+	depth, inStr, escaped := 0, false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			if escaped {
+				escaped = false
+			} else if c == '\\' {
+				escaped = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '{', '[':
+			depth++
+			if depth > maxDepth {
+				return false
+			}
+		case '}', ']':
+			if depth > 0 {
+				depth--
+			}
+		}
+	}
+	return true
+}
+
+func marshalPlain(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if e := enc.Encode(v); e != nil {
+		return nil, e
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}
+func ceilRatio(a, b float64) float64 {
+	q := a / b
+	if r := math.Round(q); math.Abs(q-r) <= 1e-12*math.Max(1, math.Abs(r)) {
+		return r
+	}
+	return math.Ceil(q)
+}
+func floorRatio(a, b float64) float64 {
+	q := a / b
+	if r := math.Round(q); math.Abs(q-r) <= 1e-12*math.Max(1, math.Abs(r)) {
+		return r
+	}
+	return math.Floor(q)
 }
 
 var zone = time.FixedZone("CST", 28800)

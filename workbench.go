@@ -145,9 +145,9 @@ func workbenchResult(a API, q string) (any, int) {
 	case "markup":
 		return (y - x) / x * 100, 200
 	case "breakeven":
-		return math.Ceil(x / y), 200
+		return ceilRatio(x, y), 200
 	case "daysstock":
-		return math.Floor(x / y), 200
+		return floorRatio(x, y), 200
 	case "stockgap":
 		return math.Max(0, x-y), 200
 	case "weightedtime":
@@ -173,9 +173,10 @@ func workbenchResult(a API, q string) (any, int) {
 	case "scaleprint":
 		return 2.54 * x / y, 200
 	case "paintneed":
-		return []float64{x / y, math.Ceil(x / y)}, 200
+		return []float64{x / y, ceilRatio(x, y)}, 200
 	case "cartons":
-		return []float64{math.Ceil(x / y), math.Ceil(x/y)*y - x}, 200
+		c := ceilRatio(x, y)
+		return []float64{c, max(0, c*y-x)}, 200
 
 	case "rectdiag":
 		return math.Hypot(x, y), 200
@@ -306,13 +307,17 @@ func pickRunes(q string, keep func(rune) bool) string {
 }
 func wordResult(id, q string) (any, int) {
 	words := strings.Fields(q)
-	if len(words) == 0 {
+	needWords := id != "tabs2spaces" && id != "unixlines" && id != "windowslines" && id != "asciionly" && id != "charoffset"
+	if len(words) == 0 && (needWords || q == "") {
 		return "请输入非空白文本", 400
 	}
 	sizes := []int{}
 	unique, pairs := []string{}, []string{}
 	seen := map[string]bool{}
-	longest, shortest := words[0], words[0]
+	var longest, shortest string
+	if len(words) > 0 {
+		longest, shortest = words[0], words[0]
+	}
 	hi, lo := 0, len(q)+1
 	for i, w := range words {
 		n := len([]rune(w))
@@ -446,7 +451,7 @@ func rowsResult(id, q string) (any, int) {
 	sizes, widths := []int{}, []int{}
 	var compact, trimmed, numbers, texts, filled []row
 	for i, r := range rows {
-		b, e := json.Marshal(r)
+		b, e := marshalPlain(r)
 		if e != nil {
 			return "无法序列化记录", 400
 		}

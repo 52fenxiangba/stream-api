@@ -14,6 +14,12 @@ import (
 	"sync"
 )
 
+var (
+	isbnRE       = regexp.MustCompile(`^([0-9]{9}[0-9X]|97[89][0-9]{10})$`)
+	rgbHexRE     = regexp.MustCompile(`^#[a-fA-F0-9]{6}$`)
+	isbnReplacer = strings.NewReplacer("-", "", " ", "")
+)
+
 var additions = []API{
 	{ID: "pinyin", Name: "汉字转拼音", Group: "中文处理", Icon: "拼", Desc: "按字输出普通拼音、声调和首字母。多音字采用默认读音。", Sample: "溪流", Field: "中文文本 → plain、tone、initials"},
 	{ID: "han", Name: "简繁转换", Group: "中文处理", Icon: "繁", Desc: "用 OpenCC 将简体转换为繁体，支持反向转换。", Sample: "欢迎使用溪流", Field: "默认简转繁，繁转简请加 t2s: 前缀 → 文本"},
@@ -78,8 +84,9 @@ func localPlus(id, q string) (any, int) {
 		}
 		return width.Narrow.String(q), 200
 	case "country":
-		c := countries.ByName(strings.ToUpper(q))
-		if len(q) == 2 && c.IsValid() {
+		code := strings.ToUpper(q)
+		c := countries.ByName(code)
+		if len(q) == 2 && c.IsValid() && c.Alpha2() == code {
 			return map[string]any{"name": c.String(), "alpha3": c.Alpha3(), "currency": c.Currency().Alpha(), "calling": c.CallCodes()}, 200
 		}
 	case "calling":
@@ -91,8 +98,9 @@ func localPlus(id, q string) (any, int) {
 			}
 		}
 	case "currency":
-		c := countries.CurrencyCodeByName(strings.ToUpper(q))
-		if len(q) == 3 && c.IsValid() {
+		code := strings.ToUpper(q)
+		c := countries.CurrencyCodeByName(code)
+		if len(q) == 3 && c.IsValid() && c.Alpha() == code {
 			return map[string]any{"name": c.String(), "digits": c.Digits(), "regions": codes(c.Countries())}, 200
 		}
 	case "distance":
@@ -117,9 +125,9 @@ func localPlus(id, q string) (any, int) {
 		if len(p) != 3 {
 			break
 		}
-		y, _ := strconv.Atoi(p[0])
-		m, _ := strconv.Atoi(p[1])
-		d, _ := strconv.Atoi(p[2])
+		y, _ := strconv.Atoi(strings.TrimSpace(p[0]))
+		m, _ := strconv.Atoi(strings.TrimSpace(p[1]))
+		d, _ := strconv.Atoi(strings.TrimSpace(p[2]))
 		if y >= 1901 && y <= 2099 && m != 0 && m >= -12 && m <= 12 && d >= 1 {
 			month := calendar.NewLunarYear(y).GetMonth(m)
 			if month != nil && d <= month.GetDayCount() {
@@ -127,8 +135,8 @@ func localPlus(id, q string) (any, int) {
 			}
 		}
 	case "isbn":
-		s := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(q))
-		if !regexp.MustCompile(`^([0-9]{9}[0-9X]|97[89][0-9]{10})$`).MatchString(s) {
+		s := strings.ToUpper(isbnReplacer.Replace(q))
+		if !isbnRE.MatchString(s) {
 			break
 		}
 		sum, mod := 0, 11
@@ -147,7 +155,7 @@ func localPlus(id, q string) (any, int) {
 		return map[string]any{"isbn": s, "valid": sum%mod == 0}, 200
 	case "rgb":
 		var v [3]int
-		if regexp.MustCompile(`^#[a-fA-F0-9]{6}$`).MatchString(q) {
+		if rgbHexRE.MatchString(q) {
 			for i := range v {
 				n, _ := strconv.ParseInt(q[i*2+1:i*2+3], 16, 16)
 				v[i] = int(n)
@@ -172,7 +180,19 @@ func localPlus(id, q string) (any, int) {
 	return "参数格式有误，请参考示例", 400
 }
 
+var (
+	aliasCacheMu sync.RWMutex
+	aliasCache   = map[string]string{}
+)
+
 func (a API) SearchAliases() string {
+	key := a.Name + "\x00" + a.Group
+	aliasCacheMu.RLock()
+	if s, ok := aliasCache[key]; ok {
+		aliasCacheMu.RUnlock()
+		return s
+	}
+	aliasCacheMu.RUnlock()
 	args := pinyin.NewArgs()
 	args.Fallback = func(r rune, _ pinyin.Args) []string { return []string{string(r)} }
 	var terms []string
@@ -182,5 +202,12 @@ func (a API) SearchAliases() string {
 			terms = append(terms, strings.Join(pinyin.LazyPinyin(name, args), ""))
 		}
 	}
-	return strings.ToLower(strings.Join(terms, " "))
+	res := strings.ToLower(strings.Join(terms, " "))
+	aliasCacheMu.Lock()
+	if len(aliasCache) >= 4096 {
+		clear(aliasCache)
+	}
+	aliasCache[key] = res
+	aliasCacheMu.Unlock()
+	return res
 }

@@ -33,13 +33,19 @@ type trafficDay struct {
 	Sources, Landings, Robots map[string]int
 }
 
+var searchSourceDomains = map[string]string{
+	"baidu.com": "百度", "bing.com": "必应", "google.com": "谷歌", "google.com.hk": "谷歌",
+	"google.co.jp": "谷歌", "google.co.uk": "谷歌", "so.com": "360", "sogou.com": "搜狗",
+	"duckduckgo.com": "DuckDuckGo", "chatgpt.com": "ChatGPT", "perplexity.ai": "Perplexity",
+}
+
 func searchSource(ref string) string {
 	u, err := url.Parse(ref)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
 		return ""
 	}
 	host := strings.ToLower(u.Hostname())
-	for domain, name := range map[string]string{"baidu.com": "百度", "bing.com": "必应", "google.com": "谷歌", "google.com.hk": "谷歌", "google.co.jp": "谷歌", "google.co.uk": "谷歌", "so.com": "360", "sogou.com": "搜狗", "duckduckgo.com": "DuckDuckGo", "chatgpt.com": "ChatGPT", "perplexity.ai": "Perplexity"} {
+	for domain, name := range searchSourceDomains {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return name
 		}
