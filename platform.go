@@ -15,6 +15,7 @@ import (
 )
 
 type CategoryConfig struct {
+	Layout                 string `json:",omitempty"`
 	Body                   string `json:",omitempty"`
 	SEO, Keywords, SEODesc string `json:",omitempty"`
 	Name, Icon             string
@@ -159,7 +160,10 @@ func saveGroup(t *bolt.Tx, r *http.Request, op string) error {
 			return e
 		}
 	}
-	g := CategoryConfig{Body: strings.TrimSpace(f("topicbody")), Name: name, Icon: icon, Rank: rank, SEO: strings.TrimSpace(f("seo")), Keywords: strings.TrimSpace(f("keywords")), SEODesc: strings.TrimSpace(f("seodesc"))}
+	if f("layout") != "" && f("layout") != "guide" && f("layout") != "brief" {
+		return fmt.Errorf("无效专题模板")
+	}
+	g := CategoryConfig{Layout: f("layout"), Body: strings.TrimSpace(f("topicbody")), Name: name, Icon: icon, Rank: rank, SEO: strings.TrimSpace(f("seo")), Keywords: strings.TrimSpace(f("keywords")), SEODesc: strings.TrimSpace(f("seodesc"))}
 	if len([]rune(g.Body)) > 8000 {
 		return fmt.Errorf("专题正文最多 8000 字")
 	}

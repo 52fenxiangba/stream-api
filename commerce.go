@@ -5,6 +5,7 @@ import (
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,11 +21,11 @@ type Case struct {
 }
 type Commerce struct {
 	Billing
-	Sales               []Sale
-	Cases               []Case
-	Earnings, Remaining int
-	Packs, Messages     []string
-	Modules             []string
+	Sales                  []Sale
+	Cases                  []Case
+	Earnings, Remaining    int
+	Packs, Messages        []string
+	Modules, HiddenModules []string
 }
 
 func packKey(name, id string) string { return "pack:" + name + ":" + id }
@@ -50,6 +51,7 @@ func commercePage(t *bolt.Tx, p *Page) {
 	n := p.Me.Name
 	if p.Path == "/" {
 		p.Modules = modules(t)
+		p.HiddenModules = read[[]string](t, "hidden-modules")
 	}
 	if p.Item.Fee > 0 {
 		p.Meter = read[Meter](t, "meter:"+p.Item.ID)
@@ -64,6 +66,7 @@ func commercePage(t *bolt.Tx, p *Page) {
 	}
 	if p.Tab == "appearance" {
 		p.Modules = modules(t)
+		p.HiddenModules = read[[]string](t, "hidden-modules")
 	}
 	if p.Tab == "promos" || p.Path == "/member" || p.Path == "/plans" {
 		for _, s := range scan[Sale](t, "promo:") {
@@ -250,21 +253,33 @@ func commerceAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 func modules(t *bolt.Tx) []string {
 	m := read[[]string](t, "modules")
 	if len(m) == 0 {
-		return []string{"热门接口", "最新上架", "社区入口"}
+		m = []string{"热门接口", "最新上架", "社区入口"}
+	}
+	if len(m) == 3 {
+		m = append(m, "接入资料", "接口专题")
 	}
 	return m
 }
 func saveModules(t *bolt.Tx, r *http.Request) error {
 	m := r.PostForm["module"]
-	if len(m) != 3 {
+	if len(m) != 3 && len(m) != 5 {
 		return fmt.Errorf("模块数量错误")
 	}
 	seen := map[string]bool{}
 	for _, s := range m {
-		if seen[s] || s != "热门接口" && s != "最新上架" && s != "社区入口" {
+		if seen[s] || s != "热门接口" && s != "最新上架" && s != "社区入口" && (len(m) == 3 || s != "接入资料" && s != "接口专题") {
 			return fmt.Errorf("模块名称错误")
 		}
 		seen[s] = true
+	}
+	hidden := r.PostForm["hideModule"]
+	for _, s := range hidden {
+		if !slices.Contains(m, s) {
+			return fmt.Errorf("无效模块")
+		}
+	}
+	if err := put(t, "hidden-modules", hidden); err != nil {
+		return err
 	}
 	return put(t, "modules", m)
 }

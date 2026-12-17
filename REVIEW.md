@@ -1,3 +1,9 @@
+# 溪流 API v3.8.0 验证记录
+
+- TestKnowledgeAndCovers、TestModuleAndBatch、TestTopicAndMetadataTransaction 通过。覆盖知识库字段及排除项、草稿和定时封面不可见、撤下文章后封面返回 404、ETag 复验 304、主题及模块校验、批量进度、分类模板和修复回滚。
+- Chrome 1366 和 390 像素视口验证十二套主题预览无横向溢出，检查开关、排序、详情页推荐及移动布局。海港 TestRenderedPages 通过（11.583s），星轨 go test -count=1 ./... 通过（19.397s）。
+- go vet ./... 通过。复查首页模块、封面可见性、知识库导出及批量修复，批量保存改为每批只写一次接口目录并逐项保留历史。Linux 与 Windows amd64 构建成功。未在生产环境验证缓存代理、真实收录或性能提升幅度。
+
 # 溪流 API v3.7.0 验证记录
 
 - TestDailyTutorial、TestPublishCalendar、TestPositionHistory、TestChannelCooldown 通过。检查默认关闭、跳过已有教程、当日只入队一次、生成后待审核、闰日与草稿过滤、同日排名覆盖和两个推送渠道连续失败后的等待。

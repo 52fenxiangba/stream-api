@@ -28,6 +28,7 @@ type IncomeRank struct {
 	Amount int
 }
 type Portal struct {
+	HasCover                                      bool
 	Incidents, PublicChanges                      []string
 	SampleTotal, SampleOK, Healthy, Down, Unknown int
 	MenuStyle
@@ -64,12 +65,10 @@ func portalPage(t *bolt.Tx, r *http.Request, p *Page) {
 			p.MatchHistory = read[[]string](t, "reconciliation")
 		}
 	}
-	if p.Article.Live || p.Editing.Slug != "" {
-		id := p.Article.Slug
-		if id == "" {
-			id = p.Editing.Slug
-		}
-		if raw := read[string](t, "cover:"+id); strings.HasPrefix(raw, "data:image/jpeg;base64,") {
+	if p.Article.Live {
+		p.HasCover = len(t.Bucket([]byte("site")).Get([]byte("cover:"+p.Article.Slug))) > 2
+	} else if p.Editing.Slug != "" {
+		if raw := read[string](t, "cover:"+p.Editing.Slug); strings.HasPrefix(raw, "data:image/jpeg;base64,") {
 			p.Cover = template.URL(raw)
 		}
 	}

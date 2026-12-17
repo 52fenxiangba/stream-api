@@ -246,9 +246,11 @@ func siteMux() *http.ServeMux {
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })
-	for _, file := range []string{"site.css", "site.js", "orbit.svg", "azure.svg", "river.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js"} {
+	for _, file := range []string{"site.css", "site.js", "orbit.svg", "azure.svg", "river.svg", "harbor.svg", "violet.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js"} {
 		m.HandleFunc("GET /ui/"+file, staticAsset(file))
 	}
+	m.HandleFunc("GET /knowledge.json", knowledge)
+	m.HandleFunc("GET /covers/{slug}", publicCover)
 	m.HandleFunc("GET /llms.txt", geoDocs)
 	m.HandleFunc("GET /reference/{id}", geoDocs)
 	m.HandleFunc("GET /read/{slug}", geoDocs)

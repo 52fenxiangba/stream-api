@@ -200,6 +200,9 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 		for _, a := range items {
 			if !a.closed() && !missing(a) && !a.NoIndex {
 				p.GeoCount++
+				if len(p.RepairItems) < 25 && (a.SEO == "" || a.SEODesc == "") && (a.Answer != "" || a.Desc != "" || a.UseCase != "" || a.SEODesc != "") {
+					p.RepairItems = append(p.RepairItems, a)
+				}
 				if a.LongTail != "" {
 					p.TailCount++
 				}
@@ -222,6 +225,14 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 		p.MeanQuality /= max(1, p.GeoCount)
 		p.Scanning = scanActive.Load()
 		p.Report = read[SEOReport](t, "seo-report")
+		for _, j := range p.Report.Jobs {
+			switch j.State {
+			case "待复检":
+				p.RecheckCount++
+			case "处理中":
+				p.ProcessingCount++
+			}
+		}
 		for _, v := range searchAdmin(t).Index {
 			p.IndexedPaths++
 			if v.Indexed != "" {

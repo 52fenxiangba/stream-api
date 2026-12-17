@@ -13,6 +13,8 @@ import (
 )
 
 type Traffic struct {
+	RepairItems                                                    []API
+	RecheckCount, ProcessingCount                                  int
 	CrawlPaths                                                     []RankRow
 	DailySEO                                                       bool
 	BaiduVerified, BingVerified, TailCount, TailPercent, ThinCount int
@@ -209,12 +211,26 @@ func saveReport(t *bolt.Tx, s SEOReport) error {
 	return put(t, "seo-report", s)
 }
 func changeJob(t *bolt.Tx, id, state string) error {
+	return batchJobs(t, []string{id}, state)
+}
+
+func batchJobs(t *bolt.Tx, ids []string, state string) error {
+	if len(ids) == 0 || len(ids) > 50 || state != "待复检" && state != "处理中" && state != "待处理" {
+		return fmt.Errorf("请选择 1 至 50 项任务及有效状态")
+	}
+	wanted := map[string]bool{}
+	for _, id := range ids {
+		wanted[id] = true
+	}
 	report := read[SEOReport](t, "seo-report")
 	for i, j := range report.Jobs {
-		if j.ID == id && (state == "处理中" || state == "待复检" || state == "待处理") {
+		if wanted[j.ID] {
 			report.Jobs[i].State = state
-			return put(t, "seo-report", report)
+			delete(wanted, j.ID)
 		}
 	}
-	return fmt.Errorf("任务已变化，请刷新页面")
+	if len(wanted) > 0 {
+		return fmt.Errorf("任务已变化，请刷新页面")
+	}
+	return put(t, "seo-report", report)
 }

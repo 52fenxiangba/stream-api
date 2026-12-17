@@ -157,19 +157,26 @@ func configOps(t *bolt.Tx, r *http.Request, op string) error {
 	items := definitions(t)
 	for i, a := range items {
 		if a.ID == f("id") {
-			if e := editSEO(&items[i], r); e != nil {
-				return e
+			if err := applySEO(t, &items[i], r); err != nil {
+				return err
 			}
-			if e := rememberContent(t, "seo", a.ID, seoCopy(a), seoCopy(items[i])); e != nil {
-				return e
-			}
-			if e := put(t, "catalog-v4", true); e != nil {
-				return e
-			}
-			return put(t, "catalog", items)
+			return saveCatalogSEO(t, items)
 		}
 	}
 	return fmt.Errorf("找不到接口")
+}
+func applySEO(t *bolt.Tx, a *API, r *http.Request) error {
+	old := seoCopy(*a)
+	if err := editSEO(a, r); err != nil {
+		return err
+	}
+	return rememberContent(t, "seo", a.ID, old, seoCopy(*a))
+}
+func saveCatalogSEO(t *bolt.Tx, items []API) error {
+	if err := put(t, "catalog-v4", true); err != nil {
+		return err
+	}
+	return put(t, "catalog", items)
 }
 func editSEO(a *API, r *http.Request) error {
 	f := r.PostFormValue

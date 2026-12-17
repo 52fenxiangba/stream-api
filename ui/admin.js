@@ -115,7 +115,7 @@ if(frame){
   body.dataset.theme=theme
   const choice=body.querySelector('#dock-choice')
   if(choice){choice.href='/'+fields.shortcut.value;choice.querySelector('span').textContent=fields.shortcut.selectedOptions[0].textContent}
-  body.dataset.tone=theme==='aurora'||theme==='orbit'?'dark':'auto'
+  body.dataset.tone=['aurora','orbit','violet'].includes(theme)?'dark':'auto'
   body.className=theme
   body.dataset.font=fields.font.value
   body.dataset.radius=fields.radius.value
@@ -123,7 +123,7 @@ if(frame){
   const modules=new Map([...body.querySelectorAll('[data-module]')].map(row=>[row.dataset.module,row]))
   for(const input of form.querySelectorAll('[name=module]')){
    const row=modules.get(input.value)
-   if(row)row.parentElement.append(row)
+   if(row){row.hidden=input.parentElement.querySelector("[name=hideModule]").checked;row.parentElement.append(row)}
   }
   note.textContent=fields.theme.selectedOptions[0].textContent
   fit()

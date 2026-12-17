@@ -16,9 +16,19 @@ func fillMetadata(t *bolt.Tx, ids []string) error {
 	if len(ids) == 0 || len(ids) > 25 {
 		return fmt.Errorf("请选择 1 至 25 个接口")
 	}
+	items := definitions(t)
+	index := map[string]int{}
+	for i, a := range items {
+		index[a.ID] = i
+	}
+	changed := false
 	for _, id := range ids {
-		a, ok := aiAPI(t, id)
+		i, ok := index[id]
 		if !ok {
+			return fmt.Errorf("找不到接口")
+		}
+		a := items[i]
+		if a.NoIndex || a.closed() || missing(a) {
 			return fmt.Errorf("接口不可用或已排除")
 		}
 		old := seoCopy(a)
@@ -27,10 +37,14 @@ func fillMetadata(t *bolt.Tx, ids []string) error {
 			return fmt.Errorf("%s 缺少说明，请先补充简介", id)
 		}
 		if v != old {
-			if err := configOps(t, v.form(id), "seo"); err != nil {
+			changed = true
+			if err := applySEO(t, &items[i], v.form(id)); err != nil {
 				return err
 			}
 		}
+	}
+	if changed {
+		return saveCatalogSEO(t, items)
 	}
 	return nil
 }

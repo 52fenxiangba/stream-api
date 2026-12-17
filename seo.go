@@ -13,8 +13,8 @@ type Crumb struct {
 	URL      string `json:"item"`
 }
 type SearchData struct {
-	TopicBody string
-	LinkTerms []termLink
+	TopicBody, TopicLayout string
+	LinkTerms              []termLink
 	Traffic
 	GeoCount, GeoCustom                 int
 	MetaKeywords                        string
@@ -57,6 +57,7 @@ func searchDetails(t *bolt.Tx, p *Page) {
 	case p.Category != "":
 		g := read[CategoryConfig](t, "group:"+p.Category)
 		p.TopicBody = g.Body
+		p.TopicLayout = g.Layout
 		p.TopicPosts = topicPosts(published(t, false), p.Items)
 		p.Title = cmp.Or(g.SEO, p.Title)
 		p.Desc = cmp.Or(g.SEODesc, p.Desc)

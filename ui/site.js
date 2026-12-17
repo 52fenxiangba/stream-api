@@ -325,7 +325,7 @@ if(mailForm){
 const tone=document.querySelector('#tone')
 function setTone(mode){
  document.body.dataset.preference=mode
- document.body.dataset.tone=mode==='auto'&&['orbit','aurora'].includes(document.body.dataset.theme)?'dark':mode
+ document.body.dataset.tone=mode==='auto'&&['orbit','aurora','violet'].includes(document.body.dataset.theme)?'dark':mode
  document.documentElement.style.colorScheme=mode==='auto'?'light dark':mode
  if(tone)tone.textContent=mode==='dark'?'深色':mode==='light'?'浅色':'自动'
 }

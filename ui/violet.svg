@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 320">
+<defs>
+<radialGradient id="sphere" cx=".27" cy=".18" r=".82"><stop stop-color="#fff6d7"/><stop offset=".28" stop-color="#fba2c6"/><stop offset=".7" stop-color="#9765e0"/><stop offset=".92" stop-color="#462879"/><stop offset="1" stop-color="#30214e"/></radialGradient>
+<pattern id="stars" width="157" height="137" patternUnits="userSpaceOnUse"><path fill="#ded9ff" d="M30 19h2v2h-2zM131 62h2v2h-2zM97 118h1v1h-1zM83 10h1v1h-1zM9 87h2v2H9z"/><path fill="#ffcfe7" d="M55 76l1 5 5 1-5 1-1 5-1-5-5-1 5-1z"/></pattern>
+</defs>
+<path fill="url(#stars)" d="M0 0h560v320H0z"/>
+<g transform="rotate(-23 316 160)" fill="none" stroke="#bd9cf4">
+<ellipse cx="316" cy="160" rx="274" ry="128" opacity=".33"/><ellipse cx="316" cy="160" rx="235" ry="95" stroke-dasharray="3 8"/><ellipse cx="316" cy="160" rx="181" ry="51" stroke-width="3"/>
+<circle cx="316" cy="160" r="103" fill="url(#sphere)" stroke="#fbc1e9"/><path d="M135 160a181 51 0 0 0 362 0" stroke="#ffdbeb" stroke-width="4"/><path d="M122 162a194 60 0 0 0 388 0" stroke="#cbabff"/>
+<circle cx="166" cy="89" r="16" fill="url(#sphere)"/><circle cx="443" cy="241" r="7" fill="#ffdb9b"/><circle cx="269" cy="286" r="4" fill="#eae6ff"/></g></svg>

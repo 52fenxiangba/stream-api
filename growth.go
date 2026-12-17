@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.7.0"
+const releaseVersion = "3.8.0"
 
 type Perks struct {
 	Name                      string
@@ -322,6 +322,8 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 			}
 		}
 		return put(t, "post:"+id, a)
+	case "seo-batch":
+		return batchJobs(t, r.PostForm["task"], f("state"))
 	case "seo-fill":
 		return fillMetadata(t, r.PostForm["target"])
 	case "position":

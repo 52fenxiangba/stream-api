@@ -234,7 +234,7 @@ func communityAction(t *bolt.Tx, r *http.Request, u User, op string) error {
 		return put(t, "response:"+id, v)
 	case "theme":
 		switch f("theme") {
-		case "stream", "signal", "journal", "forest", "sunset", "paper", "orbit", "azure", "linen", "aurora":
+		case "stream", "signal", "journal", "forest", "sunset", "paper", "orbit", "azure", "linen", "aurora", "harbor", "violet":
 		default:
 			return invalid
 		}

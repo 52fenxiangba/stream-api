@@ -27,7 +27,7 @@ func geoDocs(w http.ResponseWriter, r *http.Request) {
 		}
 		site := settings(t)
 		if id == "" {
-			fmt.Fprintf(&out, "# %s\n\n> %s\n\n## 开发资料\n\n- [鉴权、请求格式和错误处理](%s/guide)\n- [OpenAPI](%s/openapi.json)\n- [接口参数与示例](%s/apis.md)\n", site.Name, site.Desc, base, base, base)
+			fmt.Fprintf(&out, "# %s\n\n> %s\n\n## 开发资料\n\n- [接口知识库 JSON](%s/knowledge.json)\n- [鉴权、请求格式和错误处理](%s/guide)\n- [OpenAPI](%s/openapi.json)\n- [接口参数与示例](%s/apis.md)\n", site.Name, site.Desc, base, base, base, base)
 			for _, v := range published(t, false) {
 				fmt.Fprintf(&out, "- [%s](%s/posts/%s) · [Markdown](%s/read/%s) · %s\n", v.Title, base, v.Slug, base, v.Slug, v.Summary)
 			}
