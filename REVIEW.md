@@ -1,3 +1,9 @@
+# 溪流 API v3.7.0 验证记录
+
+- TestDailyTutorial、TestPublishCalendar、TestPositionHistory、TestChannelCooldown 通过。检查默认关闭、跳过已有教程、当日只入队一次、生成后待审核、闰日与草稿过滤、同日排名覆盖和两个推送渠道连续失败后的等待。
+- Chrome 1366 和 390 像素视口验证首页最新教程、目录跳转、发布日历及日期分行、文档补齐预选、每日计划入口和 14 天访问图表。暖笺 TestRenderedPages 通过（10.958s），极光 go test -count=1 ./... 通过（19.407s）。
+- node --check ui/site.js 和 go vet ./... 通过。Linux 与 Windows amd64 构建成功。模型与推送使用本地模拟响应，未进行生产部署、外部提交或跨日实测。
+
 # 溪流 API v3.6.0 验证记录
 
 - TestTopicSelection、TestArticleOverlap、TestTutorialBatchReview 通过，覆盖隐藏接口与过期词过滤、文档分级和长尾建议、相似与全文重复提示、双接口模拟生成及待审核状态。

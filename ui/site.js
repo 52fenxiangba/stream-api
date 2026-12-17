@@ -450,3 +450,30 @@ if(pulsePanel){
  setInterval(refreshPulse,30000)
  document.addEventListener('visibilitychange',refreshPulse)
 }
+
+const readingIndex=document.querySelector('.reading #reading-index')
+if(readingIndex){
+ const links=[...readingIndex.querySelectorAll('a')]
+ const headings=links.map(link=>document.getElementById(link.hash.slice(1)))
+ for(const h of headings.slice(1)){
+  const back=document.createElement('a')
+  back.href='#reading-index'
+  back.textContent='↑ 返回目录'
+  back.className='back-index'
+  back.onclick=()=>{readingIndex.open=true}
+  h.before(back)
+ }
+ let active,pending=false
+ function markChapter(){
+  pending=false
+  let next=0
+  for(let i=0;i<headings.length&&headings[i].getBoundingClientRect().top<=120;i++)next=i
+  if(scrollY+innerHeight>=document.documentElement.scrollHeight-2)next=headings.length-1
+  if(active===links[next])return
+  active?.removeAttribute('aria-current')
+  active=links[next]
+  active.setAttribute('aria-current','location')
+ }
+ addEventListener('scroll',()=>{if(!pending){pending=true;requestAnimationFrame(markChapter)}},{passive:true})
+ markChapter()
+}

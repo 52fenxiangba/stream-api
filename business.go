@@ -193,6 +193,7 @@ func businessPage(t *bolt.Tx, r *http.Request, p *Page) {
 	case "spiders":
 		items := list(t)
 		p.Popular, p.KeywordsTop = popularSearches(t, items)
+		p.Positions = read[[]Position](t, "positions")
 		p.Ideas = ideas(p.KeywordsTop, items)
 		trafficPanel(t, p)
 		p.DailySEO = read[bool](t, "seo-daily")

@@ -464,7 +464,7 @@ func richText(s string, links ...[]termLink) template.HTML {
 		}
 	}
 	if sections >= 2 {
-		return template.HTML("<details class=\"contents\" open><summary>本文目录</summary><ol>" + toc.String() + "</ol></details>" + b.String())
+		return template.HTML("<details id=\"reading-index\" class=\"contents\" open><summary>本文目录</summary><ol>" + toc.String() + "</ol></details>" + b.String())
 	}
 	// Only literal formatting tags and escaped text are emitted.
 	return template.HTML(b.String())

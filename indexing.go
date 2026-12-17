@@ -33,7 +33,7 @@ func pushNow() error {
 	var batch []IndexPage
 	var urls []string
 	if err := db.View(func(t *bolt.Tx) error {
-		if read[string](t, "indexnow-site") != base {
+		if read[string](t, "indexnow-site") != base || read[PushRetry](t, retryKey("now-history")).Next > stamp() {
 			return nil
 		}
 		for _, p := range indexPages(t) {
@@ -66,12 +66,15 @@ func pushNow() error {
 	}
 	return db.Update(func(t *bolt.Tx) error {
 		if status != 200 && status != 202 {
-			return event(t, "now-history", fmt.Sprintf("提交失败（%d），保留待推送链接", status))
+			return pushFailed(t, "now-history", fmt.Sprintf("提交失败（%d），保留待推送链接", status))
 		}
 		for _, p := range batch {
 			if e := put(t, "now-sent:"+base+p.Path, p.Hash); e != nil {
 				return e
 			}
+		}
+		if err := put(t, retryKey("now-history"), PushRetry{}); err != nil {
+			return err
 		}
 		label := "已接收"
 		if status == 202 {

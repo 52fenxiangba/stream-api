@@ -99,7 +99,7 @@ func pushPages() error {
 	var batch []IndexPage
 	var links []string
 	if e := db.View(func(t *bolt.Tx) error {
-		if read[string](t, "push-site") != base {
+		if read[string](t, "push-site") != base || read[PushRetry](t, retryKey("push-history")).Next > stamp() {
 			return nil
 		}
 		for _, p := range searchAdmin(t).Index {
@@ -127,13 +127,16 @@ func pushPages() error {
 	}
 	return db.Update(func(t *bolt.Tx) error {
 		if !ok {
-			return event(t, "push-history", "未全部确认，保留待推送状态，请检查站点、令牌和配额")
+			return pushFailed(t, "push-history", "未全部确认，保留待推送状态，请检查站点、令牌和配额")
 		}
 		for _, p := range batch {
 			p.Sent = stamp()
 			if e := put(t, "sent:"+base+p.Path, p); e != nil {
 				return e
 			}
+		}
+		if err := put(t, retryKey("push-history"), PushRetry{}); err != nil {
+			return err
 		}
 		return event(t, "push-history", fmt.Sprintf("已提交 %d 条链接", len(batch)))
 	})

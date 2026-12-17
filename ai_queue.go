@@ -21,6 +21,8 @@ func aiAPI(t *bolt.Tx, id string) (API, bool) {
 func aiPanel(t *bolt.Tx, p *Page, r *http.Request) {
 	q := r.URL.Query()
 	p.Generator = aiConfig()
+	p.AutoTutorial = read[string](t, "auto-tutorial") == providerHash(p.Generator)
+	p.AutoLast = read[string](t, "auto-day")
 	for _, a := range list(t) {
 		if !a.closed() && !a.NoIndex && !a.Missing {
 			p.EligibleAI = append(p.EligibleAI, a)
@@ -30,6 +32,10 @@ func aiPanel(t *bolt.Tx, p *Page, r *http.Request) {
 		}
 	}
 	p.GenerationJobs = read[[]AIJob](t, "ai-jobs")
+	if q.Get("plan") == "docs" && p.TutorialTarget == "" {
+		p.PlanRequested = true
+		p.PlanIDs = documentPlan(p.EligibleAI, p.GenerationJobs)
+	}
 	for _, job := range p.GenerationJobs {
 		if job.ID == q.Get("job") {
 			p.SelectedJob = job

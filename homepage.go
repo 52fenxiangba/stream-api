@@ -43,6 +43,14 @@ func homeJSON(w http.ResponseWriter, r *http.Request) {
 }
 func homepage(t *bolt.Tx, p *Page) {
 	p.Pulse = pulse(t)
+	for _, post := range published(t, false) {
+		if post.Kind == "教程" {
+			p.LatestLessons = append(p.LatestLessons, post)
+			if len(p.LatestLessons) == 3 {
+				break
+			}
+		}
+	}
 	day := today()
 	for _, a := range p.Items {
 		if a.NoIndex {

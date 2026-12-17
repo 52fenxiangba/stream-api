@@ -13,6 +13,7 @@
 <form method="post" action="/action"><input type="hidden" name="id" value="{{$id}}"><label>展示名称<input name="label" value="{{$c.Label}}" maxlength="18" required></label><label>最低金额（元）<input type="number" name="min" min="1" max="10000" value="{{$c.Min}}" required></label><label>最高金额（元）<input type="number" name="max" min="1" max="10000" value="{{$c.Max}}" required></label>
 <label><input type="checkbox" name="off" {{if $c.Off}}checked{{end}}>暂停新订单，保留历史订单回调</label>{{template "captcha" $}}<button name="op" value="channel">保存渠道</button></form></article>{{end}}
 {{else if eq .Tab "posts"}}
+{{template "publish-calendar" .}}
 <article><details id="tutorials"><summary>批量生成教程草稿</summary>
 <p>每次选 1 至 20 个接口，按现有参数、示例和常见问题生成。已有同名短址的接口自动排除。草稿须人工核对后发布。</p>
 <form action="/action" method="post"><label class="wide">查找接口<input id="draft-filter" type="search" placeholder="输入名称、分类或接口 ID"></label>

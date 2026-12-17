@@ -1,0 +1,16 @@
+{{define "publish-calendar"}}
+<article><h2>发布日历 · {{.Month}}</h2>
+<p><a href="/admin/posts?month={{.PrevMonth}}">← 上月</a>　<a href="/admin/posts">本月</a>　<a href="/admin/posts?month={{.NextMonth}}">下月 →</a></p>
+<small>按北京时间显示定时发布日，未设时间的文章按最后更新日显示。点击有文章的日期查看明细。</small>
+<div class="month-grid"><b>一</b><b>二</b><b>三</b><b>四</b><b>五</b><b>六</b><b>日</b>
+{{range .PublishCalendar}}{{if .Posts}}<a href="#day-{{.Date}}" aria-label="{{.Date}} 共 {{len .Posts}} 篇">{{slice .Date 8}}<small>{{len .Posts}} 篇</small></a>{{else}}<span>{{if .Date}}{{slice .Date 8}}{{end}}</span>{{end}}{{end}}</div>
+{{range .PublishCalendar}}{{if .Posts}}<h3 id="day-{{.Date}}">{{.Date}}</h3>{{range .Posts}}<p>{{.State}} · <a href="/admin/posts?edit={{.Slug}}">{{.Title}}</a></p>{{end}}{{end}}{{end}}
+<details><summary>超过 90 天未更新 · {{len .RefreshPosts}} 篇</summary>{{range .RefreshPosts}}<p><a href="/admin/posts?edit={{.Slug}}">{{.Title}}</a> · {{.DisplayDate}}<br>{{if .APIID}}核对 /v1/{{.APIID}} 的参数、权限和示例结果。{{else}}检查过期日期、外部链接和操作步骤。{{end}}</p>{{end}}</details></article>
+{{end}}
+{{define "position-chart"}}
+<article><h2>搜索与 AI 访问对比</h2><p>近 14 天 · 左侧为搜索来源，右侧为 AI 访问。图表刻度上限 {{.VisitMax}} 次。</p>
+{{range .Timeline}}<div class="visit-bars"><time>{{slice .Day 5}}</time><label><progress max="{{$.VisitMax}}" value="{{.Visits}}"></progress>{{.Visits}}</label><label><progress max="{{$.VisitMax}}" value="{{.AI}}"></progress>{{.AI}}</label></div>{{end}}</article>
+<article><h2>关键词排名跟踪</h2><p>人工记录当天观察值。0 表示未找到，正变化表示上升。同引擎同词当天覆盖，保留最近 300 条。</p>
+<form method="post" action="/action"><label>关键词<input name="term" required maxlength="80"></label><label>搜索引擎<select name="engine"><option>百度</option><option>必应</option><option>谷歌</option></select></label><label>排名<input name="rank" type="number" min="0" max="1000" required></label>{{template "captcha" .}}<button name="op" value="position">记录排名</button></form>
+<details><summary>历史记录 · {{len .Positions}}</summary>{{range .Positions}}<p>{{.Day}} · {{.Engine}} · {{.Term}} · {{if .Rank}}第 {{.Rank}} 名{{else}}未找到{{end}} · 变化 {{.Change $.Positions}}</p>{{end}}</details></article>
+{{end}}

@@ -101,6 +101,7 @@ func trafficPanel(t *bolt.Tx, p *Page) {
 	now := trafficDate()
 	for i := 0; i < 14; i++ {
 		v := trafficOn(t, now.AddDate(0, 0, -i))
+		p.VisitMax = max(1, p.VisitMax, v.Visits, v.AI)
 		p.Timeline = append(p.Timeline, v.SearchTrend)
 		p.SearchVisits += v.Visits
 		p.AIVisits += v.AI

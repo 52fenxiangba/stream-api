@@ -291,6 +291,11 @@ func maintenanceLoop() {
 			log.Print(e)
 		}
 		scheduleSEO()
+		if aiConfig().Ready() {
+			if e := db.Update(queueTutorial); e != nil {
+				log.Print(e)
+			}
+		}
 		if e := probeOnce(); e != nil {
 			log.Print(e)
 		}

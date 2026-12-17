@@ -221,11 +221,11 @@ func adminReturn(op string) string {
 		return "/admin/channels"
 	case "bulk":
 		return "/admin/bulk"
-	case "generate", "discard-ai", "approve-ai", "restore-copy":
+	case "auto-tutorial", "generate", "discard-ai", "approve-ai", "restore-copy":
 		return "/admin/ai"
 	case "post", "drafts":
 		return "/admin/posts"
-	case "seotask", "seo-daily":
+	case "seotask", "seo-daily", "position":
 		return "/admin/spiders"
 	case "indexed", "pushconfig", "indexnow":
 		return "/admin/baidu"

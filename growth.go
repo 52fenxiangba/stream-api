@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "3.6.0"
+const releaseVersion = "3.7.0"
 
 type Perks struct {
 	Name                      string
@@ -56,6 +56,7 @@ type RankRow struct {
 	Score    float64
 }
 type Growth struct {
+	ContentOps
 	Editorial
 	Insights
 	Favorites                 []string
@@ -106,6 +107,7 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 	case "posts":
 		p.Items = list(t)
 		p.Articles = published(t, true)
+		publishCalendar(p, q.Get("month"))
 		p.Editing = read[Post](t, "post:"+q.Get("edit"))
 		reviewArticle(p)
 		for _, a := range p.Items {
@@ -322,6 +324,10 @@ func growthAction(t *bolt.Tx, u User, r *http.Request, op string) error {
 		return put(t, "post:"+id, a)
 	case "seo-fill":
 		return fillMetadata(t, r.PostForm["target"])
+	case "position":
+		return savePosition(t, r)
+	case "auto-tutorial":
+		return setAutoTutorial(t, f("on") == "1")
 	case "seo-daily":
 		return put(t, "seo-daily", f("on") == "1")
 	case "seotask":
