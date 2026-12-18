@@ -85,7 +85,7 @@ func awardInvite(t *bolt.Tx, u User, code string) error {
 func (l Listing) validate() error {
 	u, e := url.Parse(l.Endpoint)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(l.Endpoint) > 512 ||
-		!newAPIIDRE.MatchString(l.ID) || !apiParamRE.MatchString(l.Param) ||
+		l.ID == "pipe" || l.ID == "multi" || !newAPIIDRE.MatchString(l.ID) || !apiParamRE.MatchString(l.Param) ||
 		strings.TrimSpace(l.Name) == "" || len([]rune(l.Name)) > 18 || strings.TrimSpace(l.Group) == "" || len([]rune(l.Group)) > 14 || strings.ContainsAny(l.Group, "/?#\\") ||
 		strings.TrimSpace(l.Desc) == "" || len([]rune(l.Desc)) > 200 || l.Field == "" || len(l.Field) > 500 || len(l.Sample) > 1024 || len(l.FieldPath) > 150 || strings.ContainsAny(l.Sample, "'\r\n") || l.TTL < 0 || l.TTL > 86400 {
 		return fmt.Errorf("请检查接口路径、HTTPS 地址、参数及长度")

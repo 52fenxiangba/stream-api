@@ -1,6 +1,6 @@
 // Node.js 18+   import { stream } from "./stream.mjs"; await stream("https://api.example.org")("length", "你好")
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-const MODES = new Set(["free", "Trial", "Pass", "Pack", "Balance"]);
+const MODES = new Set(["free", "Trial", "Pass", "Pack", "Balance", "Auto"]);
 
 export function stream(site, key = "") {
   if (typeof site !== "string" || !site || /[?#]/.test(site)) {
@@ -18,7 +18,7 @@ export function stream(site, key = "") {
     const headers = { Accept: "application/json" };
     if (key) headers["X-API-Key"] = String(key);
     if (mode !== "free") headers["X-Use-" + mode] = "1";
-    if (mode === "Balance" && options?.maxFee != null) {
+    if ((mode === "Balance" || mode === "Auto") && options?.maxFee != null) {
       headers["X-Max-Fee"] = String(options.maxFee);
     }
     const textQ = q == null ? "" : String(q);

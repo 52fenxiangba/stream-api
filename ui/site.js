@@ -254,24 +254,106 @@ for(const btn of document.querySelectorAll('[data-copy]')){
 }
 document.querySelector('#debug')?.addEventListener('reset',()=>{
  const out=document.querySelector('#result'),img=document.querySelector('#preview')
+ const tools=document.querySelector('#result-tools'),tree=document.querySelector('#result-tree'),diff=document.querySelector('#result-diff'),meta=document.querySelector('#result-meta')
  out.textContent=''
  delete out.copyText
  img.hidden=true
  img.removeAttribute('src')
  document.querySelector('[data-copy="result"]').hidden=true
- })
+ if(tools)tools.hidden=true
+ if(tree){tree.hidden=true;tree.replaceChildren()}
+ if(diff){diff.hidden=true;diff.replaceChildren()}
+ if(meta)meta.textContent=''
+ out.hidden=false
+})
+let lastDebugText='',currentDebugView='raw',currentDebugData=null,currentDebugMeta=''
+function buildJSONTree(val,path,depth){
+ const box=document.createElement('div')
+ box.className='tree-node'
+ let nodeBudget=0
+ function appendNode(parent,label,v,p,d){
+  if(nodeBudget>=500){
+   if(nodeBudget===500){nodeBudget++;const m=document.createElement('small');m.textContent='节点过多（已限制 500 项，请查看原始 JSON）';parent.append(m)}
+   return
+  }
+  nodeBudget++
+  const isArr=Array.isArray(v),isObj=v!==null&&typeof v==='object'
+  if(isObj){
+   const det=document.createElement('details')
+   det.open=d<2
+   const sum=document.createElement('summary')
+   const keyBtn=document.createElement('button')
+   keyBtn.type='button';keyBtn.className='tree-path';keyBtn.dataset.path=p
+   keyBtn.textContent=(label!==null?label+': ':'')+(isArr?'['+v.length+']':'{'+Object.keys(v).length+'}')
+   sum.append(keyBtn)
+   det.append(sum)
+   const entries=isArr?v.map((item,idx)=>[String(idx),item,p+'['+idx+']']):Object.entries(v).map(([k,val2])=>[k,val2,/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(k)?p+'.'+k:p+'['+JSON.stringify(k)+']'])
+   for(const [k2,v2,p2] of entries)appendNode(det,k2,v2,p2,d+1)
+   parent.append(det)
+  }else{
+   const row=document.createElement('div')
+   row.className='tree-leaf'
+   const btn=document.createElement('button')
+   btn.type='button';btn.className='tree-path';btn.dataset.path=p
+   btn.textContent=(label!==null?label+': ':'')+JSON.stringify(v)
+   row.append(btn)
+   parent.append(row)
+  }
+ }
+ appendNode(box,null,val,path,depth)
+ return box
+}
+function renderLineDiff(prevText,nextText){
+ const box=document.createElement('div')
+ if(!prevText){const p=document.createElement('small');p.textContent='再发送一次请求即可对比两次返回差异。';box.append(p);return box}
+ if(prevText===nextText){const p=document.createElement('small');p.textContent='与上次返回内容完全一致。';box.append(p);return box}
+ const a=prevText.split('\n').slice(0,200),b=nextText.split('\n').slice(0,200)
+ const m=a.length,n=b.length
+ const dp=Array.from({length:m+1},()=>new Int32Array(n+1))
+ for(let i=m-1;i>=0;i--)for(let j=n-1;j>=0;j--)dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1])
+ let i=0,j=0
+ while(i<m||j<n){
+  const line=document.createElement('div')
+  if(i<m&&j<n&&a[i]===b[j]){line.textContent='  '+a[i];i++;j++}
+  else if(j<n&&(i===m||dp[i][j+1]>=dp[i+1][j])){line.className='diff-add';line.textContent='+ '+b[j];j++}
+  else{line.className='diff-del';line.textContent='- '+a[i];i++}
+  box.append(line)
+ }
+ return box
+}
+function switchDebugView(view){
+ currentDebugView=view
+ const out=document.querySelector('#result'),tree=document.querySelector('#result-tree'),diff=document.querySelector('#result-diff')
+ for(const btn of document.querySelectorAll('#result-tools button[data-view]'))btn.setAttribute('aria-pressed',String(btn.dataset.view===view))
+ if(!out||!tree||!diff)return
+ out.hidden=view!=='raw'
+ tree.hidden=view!=='tree'
+ diff.hidden=view!=='diff'
+}
+document.querySelector('#result-tools')?.addEventListener('click',e=>{
+ const btn=e.target.closest('button[data-view]')
+ if(btn)switchDebugView(btn.dataset.view)
+})
+document.querySelector('#result-tree')?.addEventListener('click',async e=>{
+ const btn=e.target.closest('button[data-path]')
+ if(!btn)return
+ const path=btn.dataset.path,meta=document.querySelector('#result-meta')
+ try{await navigator.clipboard.writeText(path);if(meta)meta.textContent='已复制路径 '+path+(currentDebugMeta?' · '+currentDebugMeta:'')}catch{}
+})
 document.querySelector('#debug')?.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,out=document.querySelector('pre[aria-live]'),img=document.querySelector('#preview'),button=form.querySelector('button')
+ const tools=document.querySelector('#result-tools'),tree=document.querySelector('#result-tree'),diff=document.querySelector('#result-diff'),meta=document.querySelector('#result-meta')
  const fee=Number(form.dataset.fee),paid=fee>0,mode=form.querySelector('#billing-mode')?.value||'Pack'
  const customKey=form.querySelector('#debug-key')?.value.trim()||''
- if(paid&&mode!=='Pass'&&!confirm(mode==='Trial'?'成功后将扣除 1 次试用额度，继续吗？':mode==='Balance'?'成功后将按量扣除余额 ¥'+(fee/100).toFixed(2)+'（需填写主密钥），继续吗？':'成功后将扣除 1 次已购额度，继续吗？'))return
+ if(paid&&mode!=='Pass'&&!confirm(mode==='Auto'?'成功后将按「独立授权 → 免费试用 → 次数包 → 主密钥余额」自动结算，继续吗？':mode==='Trial'?'成功后将扣除 1 次试用额度，继续吗？':mode==='Balance'?'成功后将按量扣除余额 ¥'+(fee/100).toFixed(2)+'（需填写主密钥），继续吗？':'成功后将扣除 1 次已购额度，继续吗？'))return
  const headers=customKey?{'X-API-Key':customKey}:{'X-Debug':'1'}
  if(paid){
   headers['X-Use-'+mode]='1'
-  if(mode==='Balance')headers['X-Max-Fee']=String(fee)
+  if(mode==='Balance'||mode==='Auto')headers['X-Max-Fee']=String(fee)
  }
- const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;form.querySelector('button[type=reset]').disabled=true;img.hidden=true;out.textContent='请求中…'
+ const copy=document.querySelector('[data-copy="result"]');copy.hidden=true;button.disabled=true;form.querySelector('button[type=reset]').disabled=true;img.hidden=true;out.textContent='请求中…';out.hidden=false
+ if(tools)tools.hidden=true;if(tree){tree.hidden=true;tree.replaceChildren()}if(diff){diff.hidden=true;diff.replaceChildren()}
  const controller=new AbortController(),cancel=document.querySelector('#cancel-debug')
  cancel.hidden=false
  cancel.onclick=()=>controller.abort()
@@ -284,6 +366,13 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
  const options=file?{method:'POST',headers,body:fd}:post?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({q:fd.get('q')})}:{headers}
  const res=await fetch(form.action+(post||file?'':'?'+new URLSearchParams(fd)),{...options,signal:controller.signal})
  status=String(res.status)
+ const reqId=res.headers.get('X-Request-Id'),rlRem=res.headers.get('X-RateLimit-Remaining'),rlLim=res.headers.get('X-RateLimit-Limit'),billMode=res.headers.get('X-Billing-Mode')
+ const metaParts=[]
+ if(reqId)metaParts.push(reqId)
+ if(rlRem!==null&&rlLim)metaParts.push('剩余 '+rlRem+'/'+rlLim)
+ if(billMode)metaParts.push('计费 '+billMode)
+ currentDebugMeta=metaParts.join(' · ')
+ if(meta)meta.textContent=currentDebugMeta
  const raw=await res.text()
  let parsed
  try{parsed=JSON.parse(raw)}catch{}
@@ -291,7 +380,18 @@ document.querySelector('#debug')?.addEventListener('submit',async e=>{
   const code=parsed.code??res.status,data=parsed.data
   status=String(code)
   const image=typeof data==='string'&&/^data:image\/(png|jpeg);base64,/.test(data)
-  if(image){img.src=data;img.hidden=false}else{out.copyText=JSON.stringify({code,data},null,2);copy.hidden=false}
+  if(image){img.src=data;img.hidden=false}else{
+   const pretty=JSON.stringify({code,data},null,2)
+   out.copyText=pretty;copy.hidden=false
+   if(tools&&tree&&diff){
+    tools.hidden=false
+    tree.replaceChildren(buildJSONTree({code,data},'$',0))
+    diff.replaceChildren(renderLineDiff(lastDebugText,pretty))
+    lastDebugText=pretty
+    currentDebugData={code,data}
+    switchDebugView(currentDebugView)
+   }
+  }
   out.textContent=code+' · '+Math.round(performance.now()-start)+' ms\n'+(image?'长按或右键保存图片':typeof data==='string'?data:JSON.stringify(data,null,2))
  }else{
   const snippet=raw.slice(0,500)||res.statusText||'响应异常'
@@ -527,6 +627,61 @@ const unreadOnly=document.querySelector('#unread-only')
 if(unreadOnly)unreadOnly.onchange=()=>{for(const row of document.querySelectorAll('[data-message]'))row.hidden=unreadOnly.checked&&!row.hasAttribute('data-new')}
 const previewForm=document.querySelector('#debug')
 if(previewForm){
+ let liveLang='curl'
+ const buildLiveCode=()=>{
+  const q=previewForm.elements.q.value,method=document.querySelector('#method')
+  const target=previewForm.getAttribute('action'),fullUrl=location.origin+target
+  const billing=document.querySelector('#billing-mode'),fee=Number(previewForm.dataset.fee)
+  const isUpload=!method,isPost=method&&method.selectedIndex===1
+  const headers=[]
+  if(fee>0||previewForm.querySelector('#debug-key')?.value.trim())headers.push(['X-API-Key','YOUR_KEY'])
+  if(billing){
+   headers.push(['X-Use-'+billing.value,'1'])
+   if((billing.value==='Balance'||billing.value==='Auto')&&fee>0)headers.push(['X-Max-Fee',String(fee)])
+  }
+  const el=document.querySelector('#live-code')
+  if(!el)return
+  if(liveLang==='curl'){
+   const h=headers.map(([k,v])=>` -H '${k}: ${v}'`).join('')
+   el.textContent=isUpload?`curl${h} -F file=@image.png -F 'q=${q}' '${fullUrl}'`:isPost?`curl${h} -H 'Content-Type: application/json' -d ${JSON.stringify(JSON.stringify({q}))} '${fullUrl}'`:`curl -G '${fullUrl}'${h} --data-urlencode ${JSON.stringify('q='+q)}`
+  }else if(liveLang==='node'){
+   if(isUpload){
+    const hObj=Object.fromEntries(headers)
+    el.textContent=`const form = new FormData();\nform.append("file", new Blob([bytes]), "image.png");\nform.append("q", ${JSON.stringify(q)});\nconst res = await fetch(${JSON.stringify(fullUrl)}, { method: "POST", headers: ${JSON.stringify(hObj)}, body: form });\nconsole.log(await res.json());`
+   }else{
+    const modeArg=billing?`, ${JSON.stringify(billing.value)}`:''
+    const optArg=billing&&(billing.value==='Balance'||billing.value==='Auto')&&fee>0?`, { maxFee: ${fee} }`:''
+    el.textContent=`import { stream } from "./stream.mjs";\nconst call = stream(${JSON.stringify(location.origin)}, process.env.STREAM_KEY || "YOUR_KEY");\nconsole.log(await call(${JSON.stringify(docID)}, ${JSON.stringify(q)}${modeArg}${optArg}));`
+   }
+  }else if(liveLang==='python'){
+   if(isUpload){
+    el.textContent=`import requests\nres = requests.post(${JSON.stringify(fullUrl)}, headers=${JSON.stringify(Object.fromEntries(headers))}, files={"file": open("image.png", "rb")}, data={"q": ${JSON.stringify(q)}})\nprint(res.json())`
+   }else{
+    const modeArg=billing?`, mode=${JSON.stringify(billing.value)}`:''
+    const feeArg=billing&&(billing.value==='Balance'||billing.value==='Auto')&&fee>0?`, max_fee=${fee}`:''
+    el.textContent=`from stream_api import stream\ncall = stream(${JSON.stringify(location.origin)}, "YOUR_KEY")\nprint(call(${JSON.stringify(docID)}, ${JSON.stringify(q)}${modeArg}${feeArg}))`
+   }
+  }else if(liveLang==='go'){
+   const modeOpt=billing?`, streamapi.WithMode(${JSON.stringify(billing.value)})`:''
+   const feeOpt=billing&&(billing.value==='Balance'||billing.value==='Auto')&&fee>0?`, streamapi.WithMaxFee(${fee})`:''
+   el.textContent=`cli, _ := streamapi.New(${JSON.stringify(location.origin)}, os.Getenv("STREAM_KEY"))\ndata, err := cli.Call(ctx, ${JSON.stringify(docID)}, ${JSON.stringify(q)}${modeOpt}${feeOpt})`
+  }else if(liveLang==='php'){
+   const hArr=headers.map(([k,v])=>`  "${k}: ${v}"`)
+   if(!isUpload&&isPost)hArr.push('  "Content-Type: application/json"')
+   const urlExpr=isUpload||isPost?JSON.stringify(fullUrl):`${JSON.stringify(fullUrl+'?q=')}.urlencode(${JSON.stringify(q)})`
+   el.textContent=`$ch = curl_init(${urlExpr});\ncurl_setopt($ch, CURLOPT_RETURNTRANSFER, true);\n${hArr.length?`curl_setopt($ch, CURLOPT_HTTPHEADER, [\n${hArr.join(',\n')}\n]);\n`:''}${isPost?`curl_setopt($ch, CURLOPT_POST, true);\ncurl_setopt($ch, CURLOPT_POSTFIELDS, ${JSON.stringify(JSON.stringify({q}))});\n`:''}echo curl_exec($ch);`
+  }else{
+   const hCalls=headers.map(([k,v])=>`  .header(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join('\n')
+   el.textContent=`var req = HttpRequest.newBuilder(URI.create(${JSON.stringify(fullUrl+(isPost||isUpload?'':'?q='+encodeURIComponent(q)))}))\n${hCalls}${isPost?`\n  .header("Content-Type", "application/json")\n  .POST(HttpRequest.BodyPublishers.ofString(${JSON.stringify(JSON.stringify({q}))}))`:'\n  .GET()'}\n  .build();\nvar res = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());`
+  }
+ }
+ document.querySelector('.code-tabs')?.addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-lang]')
+  if(!btn)return
+  liveLang=btn.dataset.lang
+  for(const b of document.querySelectorAll('.code-tabs button'))b.setAttribute('aria-selected',String(b===btn))
+  buildLiveCode()
+ })
  const renderPreview=()=>{
   const q=previewForm.elements.q.value,method=document.querySelector('#method')
   const target=previewForm.getAttribute('action')
@@ -537,10 +692,11 @@ if(previewForm){
   if(customKey)header+='\nX-API-Key: ****'
   if(billing){
    header+='\nX-Use-'+billing.value+': 1'
-   if(billing.value==='Balance'&&fee>0)header+='\nX-Max-Fee: '+fee
+   if((billing.value==='Balance'||billing.value==='Auto')&&fee>0)header+='\nX-Max-Fee: '+fee
   }
   document.querySelector('#param-size').textContent='参数 q · '+new TextEncoder().encode(q).length+' 字节'
   document.querySelector('#request-view').textContent=!method?'POST '+target+header+'\nmultipart/form-data\nfile: '+(previewForm.elements.file.files[0]?.name||'未选择')+'\nq: '+q:method.selectedIndex===1?'POST '+target+header+'\nContent-Type: application/json\n\n'+JSON.stringify({q},null,2):'GET '+target+'?'+new URLSearchParams({q})+header
+  buildLiveCode()
  }
  previewForm.addEventListener('input',renderPreview)
  previewForm.addEventListener('reset',()=>queueMicrotask(renderPreview))

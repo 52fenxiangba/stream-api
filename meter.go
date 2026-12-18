@@ -81,9 +81,29 @@ func recordSpend(t *bolt.Tx, name string, amount int) error {
 	return put(t, "revenue:"+d, v)
 }
 
+type AutoBillConfig struct {
+	Enabled bool
+	MaxFee  int
+}
+
+func autoBillAction(t *bolt.Tx, u User, r *http.Request) error {
+	maxFee := 0
+	if raw := r.PostFormValue("max_fee"); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 || v > 100000 {
+			return fmt.Errorf("单次自动扣费上限须在 0 到 100000 分之间")
+		}
+		maxFee = v
+	}
+	return put(t, "auto-bill:"+u.Name, AutoBillConfig{
+		Enabled: r.PostFormValue("enabled") == "1",
+		MaxFee:  maxFee,
+	})
+}
+
 func paymentMode(r *http.Request) string {
 	mode := ""
-	for _, k := range []string{"Pack", "Trial", "Pass", "Balance"} {
+	for _, k := range []string{"Pack", "Trial", "Pass", "Balance", "Auto"} {
 		h := r.Header.Values("X-Use-" + k)
 		if len(h) == 0 {
 			continue
@@ -96,6 +116,23 @@ func paymentMode(r *http.Request) string {
 	return mode
 }
 
+func effectivePaymentMode(t *bolt.Tx, r *http.Request, u User) string {
+	if mode := paymentMode(r); mode != "" {
+		return mode
+	}
+	if r != nil {
+		for _, k := range []string{"Pack", "Trial", "Pass", "Balance", "Auto"} {
+			if len(r.Header.Values("X-Use-"+k)) > 0 {
+				return ""
+			}
+		}
+	}
+	if u.Name != "" && read[AutoBillConfig](t, "auto-bill:"+u.Name).Enabled {
+		return "Auto"
+	}
+	return ""
+}
+
 var errPayment = fmt.Errorf("请检查计费方式、授权有效期、余额或剩余次数")
 
 var (
@@ -106,12 +143,25 @@ var (
 
 // reservePaidFlight 在首次事务中对在途并发收费请求进行内存预占，避免高并发触发重复上游调用。
 func reservePaidFlight(t *bolt.Tx, r *http.Request, u User, a API, mode string) (func(), bool) {
+	rel, _, ok := reservePaidFlightMode(t, r, u, a, mode)
+	return rel, ok
+}
+
+func reservePaidFlightMode(t *bolt.Tx, r *http.Request, u User, a API, mode string) (func(), string, bool) {
+	if mode == "Auto" {
+		for _, candidate := range []string{"Pass", "Trial", "Pack", "Balance"} {
+			if rel, actual, ok := reservePaidFlightMode(t, r, u, a, candidate); ok {
+				return rel, actual, true
+			}
+		}
+		return nil, "", false
+	}
 	if authorizeCall(t, r, u, a, mode, false) != nil {
-		return nil, false
+		return nil, "", false
 	}
 	switch mode {
 	case "Pass":
-		return func() {}, true
+		return func() {}, "Pass", true
 	case "Pack", "Trial":
 		k := u.Name + ":" + a.ID
 		var avail int
@@ -124,7 +174,7 @@ func reservePaidFlight(t *bolt.Tx, r *http.Request, u User, a API, mode string) 
 		paidFlightMu.Lock()
 		if paidFlightCounts[fk] >= avail {
 			paidFlightMu.Unlock()
-			return nil, false
+			return nil, "", false
 		}
 		paidFlightCounts[fk]++
 		paidFlightMu.Unlock()
@@ -139,12 +189,12 @@ func reservePaidFlight(t *bolt.Tx, r *http.Request, u User, a API, mode string) 
 				}
 				paidFlightMu.Unlock()
 			})
-		}, true
+		}, mode, true
 	case "Balance":
 		paidFlightMu.Lock()
 		if paidFlightBalance[u.Name]+a.Fee > u.Balance {
 			paidFlightMu.Unlock()
-			return nil, false
+			return nil, "", false
 		}
 		paidFlightBalance[u.Name] += a.Fee
 		paidFlightMu.Unlock()
@@ -159,9 +209,9 @@ func reservePaidFlight(t *bolt.Tx, r *http.Request, u User, a API, mode string) 
 				}
 				paidFlightMu.Unlock()
 			})
-		}, true
+		}, "Balance", true
 	default:
-		return nil, false
+		return nil, "", false
 	}
 }
 
@@ -194,9 +244,38 @@ func authorizeCall(t *bolt.Tx, r *http.Request, u User, a API, mode string, comm
 			return errPayment
 		}
 	case "Balance":
-		ceiling, e := strconv.Atoi(r.Header.Get("X-Max-Fee"))
-		if !m.Balance || u.Key == "" || r.Header.Get("X-API-Key") != u.Key || len(r.Header.Values("X-Max-Fee")) != 1 || e != nil || ceiling < a.Fee || u.Balance < a.Fee || read[string](t, "author:"+a.ID) == u.Name {
+		_, ruleKey, _, rawKey := requestKeyContext(t, r)
+		ceiling := 0
+		var e error
+		if len(r.Header.Values("X-Max-Fee")) > 0 {
+			ceiling, e = strconv.Atoi(r.Header.Get("X-Max-Fee"))
+			if len(r.Header.Values("X-Max-Fee")) != 1 || e != nil {
+				return errPayment
+			}
+		} else {
+			cfg := read[AutoBillConfig](t, "auto-bill:"+u.Name)
+			if !cfg.Enabled {
+				return errPayment
+			}
+			ceiling = cfg.MaxFee
+		}
+		if !m.Balance || u.Key == "" || rawKey != u.Key || ceiling < a.Fee || u.Balance < a.Fee || read[string](t, "author:"+a.ID) == u.Name {
 			return errPayment
+		}
+		if ruleKey != "" {
+			rule := keyRule(t, ruleKey)
+			if rule.DailySpendLimit > 0 {
+				spendKey := "keyspend:" + today() + ":" + ruleKey
+				spent := read[int](t, spendKey)
+				if spent+a.Fee > rule.DailySpendLimit {
+					return errPayment
+				}
+				if commit {
+					if e := put(t, spendKey, spent+a.Fee); e != nil {
+						return e
+					}
+				}
+			}
 		}
 		if commit {
 			return chargeAPI(t, u, a, a.Fee, "按量调用 "+a.ID)

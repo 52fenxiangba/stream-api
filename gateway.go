@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
@@ -169,15 +170,42 @@ func input(a API, r *http.Request) (any, int) {
 	if len(q) > 4096 {
 		return "q 最多 4096 字节", 400
 	}
+	return executeTextAPI(r.Context(), a, q, r)
+}
+
+// executeTextAPI 统一执行文本型接口（含 ip、qr 与本地/上游缓存），供网关、MCP 与编排批量复用。
+func executeTextAPI(ctx context.Context, a API, q string, r *http.Request) (any, int) {
+	if a.ID == "ip" && r != nil {
+		return remoteIP(r), 200
+	}
+	if len(q) > 4096 {
+		return "q 最多 4096 字节", 400
+	}
 	if a.ID == "qr" {
 		return picture(a.ID, q, nil)
 	}
-	return cached(a, q, func() (any, int) { return sourceCtx(r.Context(), a, q) })
+	return cached(a, q, func() (any, int) { return sourceCtx(ctx, a, q) })
 }
 func today() string { return time.Now().In(zone).Format(time.DateOnly) }
+type RateLimitInfo struct {
+	Limit     int
+	Remaining int
+	Reset     int64
+}
+
 func reserve(t *bolt.Tx, r *http.Request, u User) error {
+	_, err := reserveN(t, r, u, 1)
+	return err
+}
+
+func reserveN(t *bolt.Tx, r *http.Request, u User, n int) (RateLimitInfo, error) {
+	if n < 1 {
+		n = 1
+	}
+	nowMin := time.Now().Unix() / 60
+	reset := (nowMin + 1) * 60
 	if u.Admin {
-		return nil
+		return RateLimitInfo{Limit: 0, Remaining: 0, Reset: reset}, nil
 	}
 	name := u.Name
 	if name == "" {
@@ -190,36 +218,87 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 		Minute       int64
 		Daily, Count int
 	}](t, k)
-	now := time.Now().Unix() / 60
-	if d := today(); v.Date != d {
+	d := today()
+	if v.Date != d {
 		v.Date = d
 		v.Daily = 0
 	}
-	if v.Minute != now {
-		v.Minute = now
+	if v.Minute != nowMin {
+		v.Minute = nowMin
 		v.Count = 0
 	}
 	if u.Name != "" {
 		day += rewards(t, u.Name).Bonus
 	}
-	if v.Count >= minute || v.Daily >= day {
-		return errQuota
+	if v.Count+n > minute || v.Daily+n > day {
+		return RateLimitInfo{Limit: minute, Remaining: max(0, minute-v.Count), Reset: reset}, errQuota
 	}
-	v.Count++
-	v.Daily++
+	limitOut := minute
+	remOut := minute - (v.Count + n)
+
+	// 分应用（密钥）独立限额校验
+	var keyQuotaKey string
+	var keyQuotaVal struct {
+		Date         string
+		Minute       int64
+		Daily, Count int
+	}
+	if r != nil && u.Name != "" {
+		if _, ruleKey, _, raw := requestKeyContext(t, r); raw != "" && ruleKey != "" {
+			rule := keyRule(t, ruleKey)
+			if rule.MinuteLimit > 0 || rule.DailyLimit > 0 {
+				keyQuotaKey = "quota:key:" + ruleKey
+				keyQuotaVal = read[struct {
+					Date         string
+					Minute       int64
+					Daily, Count int
+				}](t, keyQuotaKey)
+				if keyQuotaVal.Date != d {
+					keyQuotaVal.Date = d
+					keyQuotaVal.Daily = 0
+				}
+				if keyQuotaVal.Minute != nowMin {
+					keyQuotaVal.Minute = nowMin
+					keyQuotaVal.Count = 0
+				}
+				if rule.MinuteLimit > 0 {
+					if keyQuotaVal.Count+n > rule.MinuteLimit {
+						return RateLimitInfo{Limit: rule.MinuteLimit, Remaining: max(0, rule.MinuteLimit-keyQuotaVal.Count), Reset: reset}, errQuota
+					}
+					if rule.MinuteLimit < limitOut {
+						limitOut = rule.MinuteLimit
+						remOut = rule.MinuteLimit - (keyQuotaVal.Count + n)
+					}
+				}
+				if rule.DailyLimit > 0 && keyQuotaVal.Daily+n > rule.DailyLimit {
+					return RateLimitInfo{Limit: limitOut, Remaining: 0, Reset: reset}, errQuota
+				}
+				keyQuotaVal.Count += n
+				keyQuotaVal.Daily += n
+			}
+		}
+	}
+
+	v.Count += n
+	v.Daily += n
 	if u.Name != "" {
 		w := read[Warning](t, "warn:"+u.Name)
 		if w.On && day-v.Daily <= w.Quota && w.Last != v.Date {
 			w.Last = v.Date
 			if e := put(t, "warn:"+u.Name, w); e != nil {
-				return e
+				return RateLimitInfo{}, e
 			}
 			if e := event(t, "mail:"+u.Name, fmt.Sprintf("额度预警 · 今日剩余 %d 次", day-v.Daily)); e != nil {
-				return e
+				return RateLimitInfo{}, e
 			}
 		}
 	}
-	return put(t, k, v)
+	if keyQuotaKey != "" {
+		if e := put(t, keyQuotaKey, keyQuotaVal); e != nil {
+			return RateLimitInfo{}, e
+		}
+	}
+	return RateLimitInfo{Limit: limitOut, Remaining: max(0, remOut), Reset: reset}, put(t, k, v)
 }
 
 var errRestricted = fmt.Errorf("该密钥未授权此接口或来源 IP")
@@ -229,11 +308,14 @@ var errQuota = fmt.Errorf("调用额度已用尽")
 
 func call(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	reqID := newRequestID()
 	id := r.PathValue("id")
 	var a API
 	var user User
-	mode := paymentMode(r)
+	var ruleKey string
+	var mode, resolvedMode, rawKey string
 	var allowed bool
+	var rl RateLimitInfo
 	var releasePaid func()
 	defer func() {
 		if releasePaid != nil {
@@ -245,9 +327,16 @@ func call(w http.ResponseWriter, r *http.Request) {
 			return errMaintenance
 		}
 		user = current(t, r)
+		_, ruleKey, _, rawKey = requestKeyContext(t, r)
 		a, _ = findAPI(t, id)
 		if a.ID == "" || a.closed() || missing(a) {
 			return nil
+		}
+		if ruleKey != "" {
+			rule := keyRule(t, ruleKey)
+			if err := verifyKeySignature(rule, r); err != nil {
+				return err
+			}
 		}
 		if user.Name != "" && !keyPermitted(t, r, id) {
 			return errRestricted
@@ -258,29 +347,45 @@ func call(w http.ResponseWriter, r *http.Request) {
 		if e := cleanExpired(t); e != nil {
 			return e
 		}
+		mode = effectivePaymentMode(t, r, user)
 		if a.Fee > 0 {
-			releasePaid, allowed = reservePaidFlight(t, r, user, a, mode)
+			releasePaid, resolvedMode, allowed = reservePaidFlightMode(t, r, user, a, mode)
 		}
-		return reserve(t, r, user)
+		var err error
+		rl, err = reserveN(t, r, user, 1)
+		return err
 	})
+	writeGatewayHeaders(w, reqID, rl, resolvedMode)
+	if e == errSignature {
+		recordAPIObs(id, 401, time.Since(start).Microseconds())
+		jsonReply(w, 401, e.Error())
+		return
+	}
 	if e == errRestricted {
+		recordAPIObs(id, 403, time.Since(start).Microseconds())
 		jsonReply(w, 403, e.Error())
 		return
 	}
 	if e == errPaused {
 		w.Header().Set("Retry-After", "300")
+		recordAPIObs(id, 503, time.Since(start).Microseconds())
 		jsonReply(w, 503, errPaused.Error())
 		return
 	}
 	if e == errMaintenance {
+		recordAPIObs(id, 503, time.Since(start).Microseconds())
 		jsonReply(w, 503, "接口维护中")
 		return
 	}
 	if e == errQuota {
+		retryAfter := max(int64(1), rl.Reset-time.Now().Unix())
+		w.Header().Set("Retry-After", fmt.Sprint(retryAfter))
+		recordAPIObs(id, 429, time.Since(start).Microseconds())
 		jsonReply(w, 429, e.Error())
 		return
 	}
 	if e != nil {
+		recordAPIObs(id, 500, time.Since(start).Microseconds())
 		jsonReply(w, 500, "配额读取失败")
 		return
 	}
@@ -289,12 +394,13 @@ func call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if missing(a) {
+		recordAPIObs(id, 503, time.Since(start).Microseconds())
 		jsonReply(w, 503, "本站尚未配置该数据源")
 		return
 	}
 	var data any
 	var status int
-	if r.Header.Get("X-API-Key") != "" && user.Name == "" {
+	if rawKey != "" && user.Name == "" {
 		data, status = "密钥无效", 401
 	} else if !a.eligible(user) {
 		data, status = a.Access()+"，当前等级无权使用", 403
@@ -307,7 +413,11 @@ func call(w http.ResponseWriter, r *http.Request) {
 
 	if e := db.Batch(func(t *bolt.Tx) error {
 		if status == 200 {
-			if e := settleCall(t, r, user, a, mode); e != nil {
+			settleMode := resolvedMode
+			if settleMode == "" {
+				settleMode = mode
+			}
+			if e := settleCall(t, r, user, a, settleMode); e != nil {
 				return e
 			}
 		}
@@ -339,12 +449,12 @@ func call(w http.ResponseWriter, r *http.Request) {
 			if status != 200 {
 				fail = 1
 			}
-			if k := r.Header.Get("X-API-Key"); k != "" && read[string](t, "key:"+k) == user.Name {
-				rule := read[KeyRule](t, "rule:"+k)
+			if ruleKey != "" {
+				rule := read[KeyRule](t, "rule:"+ruleKey)
 				rule.Calls++
 				rule.Errors += fail
 				rule.Last = stamp()
-				if e := put(t, "rule:"+k, rule); e != nil {
+				if e := put(t, "rule:"+ruleKey, rule); e != nil {
 					return e
 				}
 			}
@@ -366,22 +476,28 @@ func call(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if status >= 500 {
-			return event(t, "audit", fmt.Sprintf("%s · %d", id, status))
+			return event(t, "audit", fmt.Sprintf("%s · %d · %s", id, status, reqID))
 		}
 		return nil
 	}); e != nil {
 		if e == errPayment {
+			recordAPIObs(id, 402, elapsed)
 			jsonReply(w, 402, e.Error())
 			return
 		}
+		recordAPIObs(id, 500, elapsed)
 		jsonReply(w, 500, "统计写入失败")
 		return
 	}
+	recordAPIObs(id, status, elapsed)
 	jsonReply(w, status, data)
 }
 func event(t *bolt.Tx, key, line string) error {
 	if n, ok := strings.CutPrefix(key, "mail:"); ok {
 		if e := markUnread(t, n); e != nil {
+			return e
+		}
+		if e := enqueueWebhookForMail(t, n, line); e != nil {
 			return e
 		}
 	}
@@ -424,14 +540,16 @@ func cleanExpired(t *bolt.Tx) error {
 			stale = append(stale, string(k), "usage-total:"+parts[1]+":"+parts[2])
 		}
 	}
-	for k, raw := c.Seek([]byte("quota:ip:")); strings.HasPrefix(string(k), "quota:ip:"); k, raw = c.Next() {
-		var q struct{ Date string }
-		if json.Unmarshal(raw, &q) == nil && q.Date != "" && q.Date < d {
-			stale = append(stale, string(k))
+	for _, prefix := range []string{"quota:ip:", "quota:key:"} {
+		for k, raw := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, raw = c.Next() {
+			var q struct{ Date string }
+			if json.Unmarshal(raw, &q) == nil && q.Date != "" && q.Date < d {
+				stale = append(stale, string(k))
+			}
 		}
 	}
 	keepCutoff := dateAgo(90)
-	for _, prefix := range []string{"buyer:", "alert:", "regions:"} {
+	for _, prefix := range []string{"buyer:", "alert:", "regions:", "keyspend:"} {
 		for k, _ := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, _ = c.Next() {
 			rest := strings.TrimPrefix(string(k), prefix)
 			day, _, _ := strings.Cut(rest, ":")

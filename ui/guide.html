@@ -1,15 +1,27 @@
-{{define "guide"}}<h1>开发文档</h1><p>从一次请求开始，确认返回结果后再接入自己的应用。<a href="/posts">阅读实战教程 →</a></p><article id="sdk"><h2>服务端 SDK</h2><div class="quick"><a href="/sdk/stream.mjs" download>Node.js 18+ ↓</a><a href="/sdk/stream_api.py" download>Python 3.9+ ↓</a></div><p>支持 JSON 文本参数接口。将示例地址换成本站 HTTPS 根地址，密钥从服务端环境读取。默认不消耗次数包。第三个参数可选 Trial、Pass 或 Pack。</p><pre>import {stream} from "./stream.mjs"
+{{define "guide"}}<h1>开发文档</h1><p>从一次请求开始，确认返回结果后再接入自己的应用。<a href="/posts">阅读实战教程 →</a></p><article id="sdk"><h2>服务端 SDK</h2><div class="quick"><a href="/sdk/stream.mjs" download>Node.js 18+ ↓</a><a href="/sdk/stream_api.py" download>Python 3.9+ ↓</a><a href="/sdk/stream.go" download>Go 1.22+ ↓</a></div><p>支持 JSON 文本参数接口、编排流水线与批量调用。将示例地址换成本站 HTTPS 根地址，密钥从服务端环境读取。默认不消耗次数包。第三个参数可选 Trial、Pass、Pack 或 Auto。</p><pre>import {stream} from "./stream.mjs"
 const call = stream("{{.Base}}", process.env.STREAM_KEY)
 console.log(await call("length", "你好"))</pre><pre>import os
 from stream_api import stream
 call = stream("{{.Base}}", os.getenv("STREAM_KEY"))
-print(call("length", "你好"))</pre></article><article><h2>下载接口文档</h2><div class="quick"><a href="/llms.txt">AI 文档索引 ↗</a><a href="/apis.md" download>Markdown ↗</a><a href="/openapi.json" download>OpenAPI 3.0.3 ↗</a><a href="/postman.json" download>Postman 集合 ↗</a></div><p>只导出允许收录的在线接口。导入后在本地设置 apiKey，上传示例需自行选择图片。付费请求将消耗已购次数。</p></article><div class="quick">{{range .Lessons}}<a href="/guide/{{.ID}}">{{.Title}} →</a>{{end}}</div><section>
+print(call("length", "你好"))</pre><pre>cli, _ := streamapi.New("{{.Base}}", os.Getenv("STREAM_KEY"))
+data, _ := cli.Call(ctx, "length", "你好", streamapi.WithMode("Auto"))</pre></article><article><h2>下载接口文档与 AI 接入</h2><div class="quick"><a href="/llms.txt">AI 文档索引 ↗</a><a href="/tools.json">AI Tools (OpenAI) ↗</a><a href="/tools.json?format=anthropic">AI Tools (Anthropic) ↗</a><a href="/apis.md" download>Markdown ↗</a><a href="/openapi.json" download>OpenAPI 3.0.3 ↗</a><a href="/postman.json" download>Postman 集合 ↗</a></div><p>只导出允许收录的在线接口。原生 MCP Server 地址为 <code>POST {{.Base}}/mcp</code>，支持 <code>?group=...&amp;limit=...</code> 过滤工具范围。</p><pre>{
+  "mcpServers": {
+    "stream-api": {
+      "url": "{{.Base}}/mcp?limit=40",
+      "headers": { "Authorization": "Bearer YOUR_KEY" }
+    }
+  }
+}</pre></article><div class="quick">{{range .Lessons}}<a href="/guide/{{.ID}}">{{.Title}} →</a>{{end}}</div><section>
 <article><h2>按次付费</h2><p>请发送 X-API-Key，并按接口详情选择一种请求头。次数包用 X-Use-Pack: 1，免费试用用 X-Use-Trial: 1，30 天授权用 X-Use-Pass: 1。按量付费仅限主密钥，需同时发送 X-Use-Balance: 1 和 X-Max-Fee（每次可接受的最高价格，单位分）。仅成功扣费。HTTP 402 时请核对余额、授权及请求头。各方式均受会员与调用限额限制。</p></article><article><h2>快速开始</h2><p>选择一个接口，先在详情页调试，再复制示例。返回对象中的 code 对应 HTTP 状态，data 是结果或错误原因。</p><pre>curl '{{.Base}}/v1/uuid'</pre><a href="/docs/json">调试 JSON 格式化 →</a></article>
 <article><h2>请求格式</h2><p>文本接口支持 GET 查询参数 q、POST 表单或 JSON。URL 可能被记录，敏感内容请勿放入查询字符串。</p><pre>curl '{{.Base}}/v1/length' -H 'Content-Type: application/json' -d '{"q":"你好"}'</pre></article>
 <article><h2>图片上传</h2><p>使用 multipart/form-data，file 为 JPEG 或 PNG 文件，最大 4 MiB、400 万像素。图片结果采用 data URI。</p><a href="/docs/resize">尝试等比缩放 →</a></article>
 <article><h2>身份与额度</h2><p>在请求头设置 X-API-Key。访客按 IP 计数，会员按账号共享配额，北京时间零点刷新。已进入接口的失败请求也计入用量。</p><a href="/plans">查看套餐 →</a></article>
 <article><h2>错误处理</h2><p>400 参数有误，401 密钥无效，403 权限不足，404 资源不存在，413 输入过大，429 请稍后重试，502 上游异常，503 暂不可用。</p></article>
 <article><h2>数据来源</h2><p>外部查询向对应服务发送必要参数，结果可能来自缓存。汇率仅作参考。启用天气服务时数据来自 <a href="https://open-meteo.com/">Open-Meteo</a>，历史事件来自 <a href="https://en.wikipedia.org/">Wikipedia</a>。</p></article>
+<article><h2>编排流水线与批量聚合</h2><p>通过 <code>POST /v1/pipe</code> 可将 2–5 个接口串联（支持点路径 <code>extract</code>）；通过 <code>POST /v1/multi</code> 可一次并发批量调用最多 30 项。</p><pre>curl '{{.Base}}/v1/pipe' -H 'Content-Type: application/json' -d '{"q":"歡迎","steps":[{"id":"han"},{"id":"pinyin"}]}'</pre></article>
+<article><h2>企业安全：HMAC 签名与自动计费</h2><p>可在会员中心开启 <code>X-Timestamp</code> + <code>X-Signature</code> 防篡改签名，或使用 <code>X-Use-Auto: 1</code> 按「授权 → 试用 → 次数包 → 余额」平滑回退。所有 <code>/v1/</code> 响应均携带 <code>X-Request-Id</code> 与 <code>X-RateLimit-*</code>。</p></article>
 </section>{{end}}
 
-{{define "lesson"}}<a href="/guide">← 开发文档</a><h1>{{.Lesson.Title}}</h1><p>{{.Lesson.Intro}}</p><section class="docs"><article><h2>请求示例</h2><pre id="example">curl -G '{{.Base}}/v1/{{.Item.ID}}' {{if .Item.Fee}}-H 'X-Use-Pack: 1' {{end}}{{if or .Item.Fee .Item.VIP}}-H 'X-API-Key: YOUR_KEY' {{end}}--data-urlencode 'q={{.Lesson.Example}}'</pre><button data-copy="example">复制示例</button><a href="/docs/{{.Item.ID}}">打开在线调试 →</a></article><article><h2>如何读取结果</h2><p>{{.Lesson.Result}}</p><h2>常见问题</h2><p>{{.Lesson.Tip}}</p></article></section>{{end}}
+{{define "lesson"}}<a href="/guide">← 开发文档</a><h1>{{.Lesson.Title}}</h1><p>{{.Lesson.Intro}}</p><section class="docs"><article><h2>请求示例</h2><pre id="example">curl -G '{{.Base}}/v1/{{.Item.ID}}' {{if .Item.Fee}}-H 'X-Use-Pack: 1' {{end}}{{if or .Item.Fee .Item.VIP}}-H 'X-API-Key: YOUR_KEY' {{end}}--data-urlencode 'q={{.Lesson.Example}}'</pre><button data-copy="example">复制示例</button><a href="/docs/{{.Item.ID}}">打开在线调试 →</a></article><article><h2>如何读取结果</h2><p>{{.Lesson.Result}}</p><h2>常见问题</h2><p>{{.Lesson.Tip}}</p></article><article><h2>编排流水线与批量聚合</h2><p>通过 <code>POST /v1/pipe</code> 可将 2–5 个接口串联（支持点路径 <code>extract</code>）；通过 <code>POST /v1/multi</code> 可一次并发批量调用最多 30 项。</p><pre>curl '{{.Base}}/v1/pipe' -H 'Content-Type: application/json' -d '{"q":"歡迎","steps":[{"id":"han"},{"id":"pinyin"}]}'</pre></article>
+<article><h2>企业安全：HMAC 签名与自动计费</h2><p>可在会员中心开启 <code>X-Timestamp</code> + <code>X-Signature</code> 防篡改签名，或使用 <code>X-Use-Auto: 1</code> 按「授权 → 试用 → 次数包 → 余额」平滑回退。所有 <code>/v1/</code> 响应均携带 <code>X-Request-Id</code> 与 <code>X-RateLimit-*</code>。</p></article>
+</section>{{end}}

@@ -196,7 +196,7 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 			}
 		}
 		if op == "new" {
-			if i >= 0 || !newAPIIDRE.MatchString(id) || len(items)-len(catalog) >= 100 {
+			if i >= 0 || id == "pipe" || id == "multi" || !newAPIIDRE.MatchString(id) || len(items)-len(catalog) >= 100 {
 				return bad
 			}
 			i = len(items)
@@ -356,8 +356,16 @@ func (u User) Allows(k string) bool {
 	}
 	return false
 }
+func (u User) AllowsHashed(id string) bool {
+	for i, v := range u.HashedKeys {
+		if 1+len(u.Keys)+i < u.KeyLimit() && v == id {
+			return true
+		}
+	}
+	return false
+}
 func keys(t *bolt.Tx, u User, op, k string) error {
-	if op == "addkey" && len(u.Keys)+1 < u.KeyLimit() {
+	if op == "addkey" && len(u.Keys)+len(u.HashedKeys)+1 < u.KeyLimit() {
 		v := rand.Text()
 		u.Keys = append(u.Keys, v)
 		if e := put(t, "key:"+v, u.Name); e != nil {
@@ -377,4 +385,46 @@ func keys(t *bolt.Tx, u User, op, k string) error {
 		}
 	}
 	return fmt.Errorf("密钥额度不足或密钥不存在")
+}
+func addHashedKey(t *bolt.Tx, u User) (string, error) {
+	if len(u.Keys)+len(u.HashedKeys)+1 >= u.KeyLimit() {
+		return "", fmt.Errorf("密钥额度不足")
+	}
+	raw := "sk_" + rand.Text()
+	id := "hk_" + rand.Text()[:12]
+	h := sha256Hex(raw)
+	rule := KeyRule{Key: id, Masked: raw[:10] + "****", Hash: h, Hashed: true}
+	if e := put(t, "keyhash:"+h, hashedKeyRef{User: u.Name, ID: id}); e != nil {
+		return "", e
+	}
+	if e := put(t, "rule:"+id, rule); e != nil {
+		return "", e
+	}
+	u.HashedKeys = append(u.HashedKeys, id)
+	if e := saveUser(t, u); e != nil {
+		return "", e
+	}
+	tok := issue("oncekey:"+u.Name+":"+raw, 120)
+	if tok == "" {
+		return "", fmt.Errorf("服务繁忙，请稍后再试")
+	}
+	return tok, nil
+}
+func delHashedKey(t *bolt.Tx, u User, id string) error {
+	for i, v := range u.HashedKeys {
+		if v == id {
+			u.HashedKeys = append(u.HashedKeys[:i], u.HashedKeys[i+1:]...)
+			rule := read[KeyRule](t, "rule:"+id)
+			if rule.Hash != "" {
+				if e := t.Bucket([]byte("site")).Delete([]byte("keyhash:" + rule.Hash)); e != nil {
+					return e
+				}
+			}
+			if e := t.Bucket([]byte("site")).Delete([]byte("rule:" + id)); e != nil {
+				return e
+			}
+			return saveUser(t, u)
+		}
+	}
+	return fmt.Errorf("密钥不存在")
 }

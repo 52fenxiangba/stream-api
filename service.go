@@ -45,7 +45,7 @@ func statusFeed(w http.ResponseWriter, r *http.Request) {
 }
 func downloadSDK(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
-	if file != "stream.mjs" && file != "stream_api.py" {
+	if file != "stream.mjs" && file != "stream_api.py" && file != "stream.go" {
 		http.NotFound(w, r)
 		return
 	}

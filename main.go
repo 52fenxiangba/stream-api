@@ -23,7 +23,7 @@ import (
 
 //go:embed ui/* sdk/*
 var files embed.FS
-var tpl = template.Must(template.New("").Funcs(template.FuncMap{"version": func() string { return releaseVersion }, "selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
+var tpl = template.Must(template.New("").Funcs(template.FuncMap{"version": func() string { return releaseVersion }, "selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "splitFields": strings.Fields, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
 var env = os.Getenv
 var base = env("SITE_URL")
 
@@ -67,7 +67,12 @@ type Page struct {
 	Channels                      map[string]string
 	Links                         []Link
 	Support                       int
-	Question, Token               string
+	Question, Token, NewKeyPlain  string
+	AutoBill                      AutoBillConfig
+	Webhook                       WebhookConfig
+	WebhookLogs                   []string
+	Pipelines                     []Pipeline
+	PipeAPIs                      []API
 	Title, Desc, Base, Path       string
 	Items                         []API
 	Item                          API
@@ -242,6 +247,7 @@ func main() {
 	startLoop("sendNotices", sendNotices)
 	startLoop("maintenanceLoop", maintenanceLoop)
 	startLoop("trafficLoop", trafficLoop)
+	startLoop("webhookLoop", webhookLoop)
 	if hookURL() != "" {
 		startLoop("sendAlerts", sendAlerts)
 	}
@@ -301,6 +307,7 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /admin/find.json", adminFind)
 	m.HandleFunc("GET /admin/live.json", liveJSON)
 	m.HandleFunc("GET /admin/health.json", healthJSON)
+	m.HandleFunc("GET /admin/metrics", metricsHandler)
 	m.HandleFunc("GET /admin", adminPage)
 	m.HandleFunc("GET /admin/{section}", adminPage)
 	m.Handle("POST /search-hit/miss/{topic}", http.NewCrossOriginProtection().Handler(http.HandlerFunc(searchMiss)))
@@ -330,10 +337,16 @@ func siteMux() *http.ServeMux {
 	m.HandleFunc("GET /status.json", statusFeed)
 	m.HandleFunc("GET /pulse.json", homeJSON)
 	m.HandleFunc("GET /sdk/{file}", downloadSDK)
+	m.HandleFunc("POST /mcp", mcpHandler)
+	m.HandleFunc("GET /mcp", mcpMethodHint)
+	m.HandleFunc("GET /tools.json", aiToolsExport)
 	m.HandleFunc("GET /posts", page)
 	m.HandleFunc("GET /posts/{slug}", page)
 	m.HandleFunc("GET /guide/{lesson}", page)
 	m.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) { jsonReply(w, 404, "接口不存在") })
+	m.HandleFunc("GET /v1/pipe", pipeCall)
+	m.HandleFunc("POST /v1/pipe", pipeCall)
+	m.HandleFunc("POST /v1/multi", multiCall)
 	m.HandleFunc("GET /v1/{id}", call)
 	m.HandleFunc("POST /v1/{id}", call)
 	return m

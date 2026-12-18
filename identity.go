@@ -251,6 +251,17 @@ func recoverPasswordWithContext(t *bolt.Tx, r *http.Request, via, addr, code, pa
 			return e
 		}
 	}
+	for _, id := range v.HashedKeys {
+		rule := read[KeyRule](t, "rule:"+id)
+		if rule.Hash != "" {
+			if e := t.Bucket([]byte("site")).Delete([]byte("keyhash:" + rule.Hash)); e != nil {
+				return e
+			}
+		}
+		if e := t.Bucket([]byte("site")).Delete([]byte("rule:" + id)); e != nil {
+			return e
+		}
+	}
 	updatedHash := false
 	if r != nil {
 		if pre, ok := r.Context().Value(prehashedPassKey{}).(prehashedPass); ok && pre.pass == pass {
@@ -266,6 +277,7 @@ func recoverPasswordWithContext(t *bolt.Tx, r *http.Request, via, addr, code, pa
 	v.Revision = rand.Text()
 	v.Key = next
 	v.Keys = nil
+	v.HashedKeys = nil
 	if e := event(t, "audit", "验证码重置密码并更换密钥 · "+name); e != nil {
 		return e
 	}

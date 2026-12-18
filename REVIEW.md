@@ -1,3 +1,10 @@
+# 溪流 API v5.0.0 验证记录
+
+- 新增 `v5_test.go`（`TestV5MCPAndToolsJSON`、`TestV5PipelineAndMulti`、`TestV5ObservabilityAndWebhook`、`TestV5EnterpriseKeyAndAutoBilling`、`TestV5GoSDK`），全量覆盖原生 MCP（`initialize`/`notifications/initialized`/`ping`/`tools/list` 分页与密钥范围过滤/`tools/call`/CSRF 隔离）、`/tools.json`（OpenAI/Anthropic）、`/v1/pipe`（多步串联、点路径提取与公开保存编排）、`/v1/multi`（有界并发与局部失败隔离）、`X-Request-Id`/`X-RateLimit-*`/`X-Billing-Mode` 响应头、Prometheus `/admin/metrics`（管理员与 `METRICS_TOKEN`）、个人 Webhook HTTPS+HMAC 签名投递、一次性哈希密钥与分应用限额、HMAC 请求签名、`X-Use-Auto` 平滑计费回退以及 Go 官方 SDK（`sdk/stream.go`）全链路调用。
+- 全量 `go test -count=1 ./...` 与 `go vet ./...` 通过；`node --check` 检查 `ui/site.js`、`ui/admin.js`、`sdk/stream.mjs` 通过。
+- Windows amd64（`dist/stream-api-v5.0.0.exe`）与 Linux amd64（`dist/stream-api-v5.0.0-linux-amd64`）编译通过；本机临时目录启停实测 9 项关键路径（`/`、`/tools.json`、`POST /mcp`、`POST /v1/pipe`、`POST /v1/multi`、`/v1/json` 响应头、`/admin/metrics`、`/sdk/stream.go`、`/docs/json` 调试器 DOM）全部通过，临时进程与目录已清理。
+- 说明：本机无 CGO/Python，`-race` 竞态检测与 `sdk/stream_api.py` 实测将在 GitHub Actions Runner 上运行；未执行真实公网 Webhook 接收端或真实支付交易。
+
 # 溪流 API v4.3.0 验证记录
 
 - 扩展 `hardening_test.go` 新增 `TestV430Optimizations`，覆盖异步 `trackPage` 缓冲与 `flushTraffic()` 批量落盘、付费接口 5 并发争用 1 次 `Trial` 内存预占（上游仅调用 1 次，1×200 + 4×402）、`/v1/` Cookie 跨站防刷、`cleanExpired` 清理过期 `quota:ip:*` 与 90 天前临时键并保留 `book:*`、动态响应 Gzip 中间件、超时未支付订单禁用过期活动赠金、`/captcha/new` 局部刷新以及 `/admin/apis` 服务端筛选与分页。

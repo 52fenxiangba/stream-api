@@ -27,6 +27,8 @@ type Directory struct {
 	DirectoryPage, DirectoryPages int
 	Canonical                     string
 	Performance                   []routeReport
+	APIQuantiles                  []APIQuantile
+	StatusDist                    map[string]int64
 	CacheHits, CacheReads         int64
 }
 type directoryRow struct {
@@ -231,6 +233,7 @@ func performancePage(p *Page) {
 	perfMu.Lock()
 	p.Performance = append(p.Performance, perfRows[:]...)
 	perfMu.Unlock()
+	p.APIQuantiles, p.StatusDist = apiQuantileReport(20)
 	p.CacheReads = cacheReads.Load()
 	p.CacheHits = cacheHits.Load()
 }

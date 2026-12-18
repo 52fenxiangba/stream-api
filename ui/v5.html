@@ -1,0 +1,42 @@
+{{define "webhooks"}}
+<article id="webhooks"><h2>个人 Webhook 通知</h2><p>当站内产生额度预警、消费预警、到期提醒、分成/提现变更或工单回复时，自动向您的 HTTPS 接口推送带 <code>X-Signature-256</code>（HMAC-SHA256）签名的 JSON 事件。</p>
+<form method="post" action="/action">
+<label><input type="checkbox" name="enabled" value="1" {{if .Webhook.Enabled}}checked{{end}}> 启用 Webhook 推送</label>
+<label>HTTPS 接收地址<input type="url" name="url" maxlength="300" placeholder="https://example.com/webhook" value="{{.Webhook.URL}}"></label>
+<fieldset class="wide"><legend>订阅事件（不勾选则订阅全部）</legend>
+<label><input type="checkbox" name="events" value="quota" {{if or (not .Webhook.Events) (selected (splitFields .Webhook.Events) "quota")}}checked{{end}}> 额度预警</label>
+<label><input type="checkbox" name="events" value="spend" {{if or (not .Webhook.Events) (selected (splitFields .Webhook.Events) "spend")}}checked{{end}}> 消费预警</label>
+<label><input type="checkbox" name="events" value="expiry" {{if or (not .Webhook.Events) (selected (splitFields .Webhook.Events) "expiry")}}checked{{end}}> 会员到期</label>
+<label><input type="checkbox" name="events" value="commission" {{if or (not .Webhook.Events) (selected (splitFields .Webhook.Events) "commission")}}checked{{end}}> 分成与提现</label>
+<label><input type="checkbox" name="events" value="support" {{if or (not .Webhook.Events) (selected (splitFields .Webhook.Events) "support")}}checked{{end}}> 工单与站内消息</label>
+</fieldset>
+{{if .Webhook.Secret}}<p>签名密钥（HMAC-SHA256）<code>{{.Webhook.Secret}}</code></p><label><input type="checkbox" name="rotate" value="1"> 轮换签名密钥</label>{{end}}
+{{template "captcha" .}}<button name="op" value="webhook-save">保存 Webhook 设置</button></form>
+{{if and .Webhook.Enabled .Webhook.URL}}<form method="post" action="/action">{{template "captcha" .}}<button name="op" value="webhook-test">发送测试事件</button></form>{{end}}
+<details><summary>最近投递记录（最多 20 条）</summary>{{range .WebhookLogs}}<p>{{.}}</p>{{else}}<p>暂无投递记录</p>{{end}}</details>
+</article>
+{{end}}
+
+{{define "v5admin"}}
+{{if eq .Tab "pipelines"}}
+<article><h2>新建或更新接口编排</h2><p>将 2–5 个非上传文本接口串联为一条原子流水线，可通过 <code>POST /v1/pipe</code>（或公开后 <code>GET /v1/pipe?name=ID&amp;q=...</code>）一次调用。</p>
+<form method="post" action="/action">
+<label>编排英文 ID<input name="id" required pattern="[a-z0-9][a-z0-9_-]{1,31}" placeholder="如 s2t-pinyin"></label>
+<label>中文名称<input name="name" required maxlength="32" placeholder="如 繁转简并注音"></label>
+<label>说明<input name="desc" maxlength="200" placeholder="先繁体转简体，再输出拼音"></label>
+<label>示例输入<input name="sample" maxlength="1024" placeholder="歡迎来到溪流"></label>
+<label><input type="checkbox" name="public" value="1" checked> 允许公开通过 GET /v1/pipe?name=... 调用</label>
+<datalist id="pipeAPIs">{{range .PipeAPIs}}<option value="{{.ID}}">{{.Name}} · {{.Group}}</option>{{end}}</datalist>
+<fieldset class="wide"><legend>步骤 1（必填）</legend><label>接口 ID<input name="step_id" list="pipeAPIs" required></label><label>提取字段路径（如 data.text，留空透传）<input name="step_extract"></label><label>输入前缀<input name="step_prefix"></label><label>输入后缀<input name="step_suffix"></label></fieldset>
+<fieldset class="wide"><legend>步骤 2（必填）</legend><label>接口 ID<input name="step_id" list="pipeAPIs" required></label><label>提取字段路径<input name="step_extract"></label><label>输入前缀<input name="step_prefix"></label><label>输入后缀<input name="step_suffix"></label></fieldset>
+<fieldset class="wide"><legend>步骤 3（可选）</legend><label>接口 ID<input name="step_id" list="pipeAPIs"></label><label>提取字段路径<input name="step_extract"></label><label>输入前缀<input name="step_prefix"></label><label>输入后缀<input name="step_suffix"></label></fieldset>
+{{template "captcha" .}}<button name="op" value="save-pipeline">保存编排</button></form></article>
+<article><h2>已保存编排（{{len .Pipelines}}）</h2>
+{{range .Pipelines}}<details><summary>{{.Name}} · /v1/pipe?name={{.ID}} · {{len .Steps}} 步 · {{if .Public}}公开{{else}}仅管理员{{end}}</summary>
+<p>{{.Desc}} · 更新于 {{.Updated}}</p>
+<ol>{{range .Steps}}<li><code>{{.ID}}</code>{{if .Extract}} · 提取 <code>{{.Extract}}</code>{{end}}{{if or .Prefix .Suffix}} · 拼接 <code>{{.Prefix}}...{{.Suffix}}</code>{{end}}</li>{{end}}</ol>
+<pre>curl -G '{{$.Base}}/v1/pipe' --data-urlencode 'name={{.ID}}' --data-urlencode 'q={{.Sample}}'</pre>
+<form method="post" action="/action"><input type="hidden" name="id" value="{{.ID}}">{{template "captcha" $}}<button name="op" value="del-pipeline">删除编排</button></form>
+</details>{{else}}<p>暂无已保存的接口编排。</p>{{end}}</article>
+{{end}}
+{{end}}

@@ -13,7 +13,7 @@ var updated = "2026-12-18"
 
 func robots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
-	fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /member\nDisallow: /v1/\nSitemap: %s/sitemap.xml\n", base)
+	fmt.Fprintf(w, "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /member\nDisallow: /v1/\nDisallow: /mcp\nSitemap: %s/sitemap.xml\n", base)
 }
 
 var requests = map[string]int{}

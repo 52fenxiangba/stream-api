@@ -25,7 +25,7 @@ type User struct {
 	Phone                                    string
 	Perks                                    Perks
 	Nick, Bio, Avatar, Email, Role, Revision string
-	Keys                                     []string
+	Keys, HashedKeys                         []string
 	Super                                    bool
 	Name, Salt, Hash, Key                    string
 	Admin, Disabled                          bool
@@ -233,22 +233,88 @@ func cookie(r *http.Request) string {
 	}
 	return c.Value
 }
+type hashedKeyRef struct {
+	User string
+	ID   string
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return fmt.Sprintf("%x", sum)
+}
+
+func requestAPIKey(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if k := strings.TrimSpace(r.Header.Get("X-API-Key")); k != "" {
+		return k
+	}
+	p := r.URL.Path
+	if strings.HasPrefix(p, "/v1/") || p == "/mcp" || p == "/tools.json" {
+		if auth := r.Header.Get("Authorization"); len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+			return strings.TrimSpace(auth[7:])
+		}
+	}
+	return ""
+}
+
+func resolveAPIKey(t *bolt.Tx, raw string) (u User, ruleKey string, isPrimary bool, ok bool) {
+	if raw == "" {
+		return User{}, "", false, false
+	}
+	if name := read[string](t, "key:"+raw); name != "" {
+		u = read[User](t, "user:"+name)
+		if !u.Disabled && u.Allows(raw) {
+			return u, raw, raw == u.Key, true
+		}
+		return User{}, "", false, false
+	}
+	ref := read[hashedKeyRef](t, "keyhash:"+sha256Hex(raw))
+	if ref.User == "" || ref.ID == "" {
+		return User{}, "", false, false
+	}
+	u = read[User](t, "user:"+ref.User)
+	if !u.Disabled && u.AllowsHashed(ref.ID) {
+		return u, ref.ID, false, true
+	}
+	return User{}, "", false, false
+}
+
+func requestKeyContext(t *bolt.Tx, r *http.Request) (u User, ruleKey string, isPrimary bool, rawKey string) {
+	rawKey = requestAPIKey(r)
+	if rawKey == "" {
+		return User{}, "", false, ""
+	}
+	u, ruleKey, isPrimary, ok := resolveAPIKey(t, rawKey)
+	if !ok {
+		return User{}, "", false, rawKey
+	}
+	return u, ruleKey, isPrimary, rawKey
+}
+
 func current(t *bolt.Tx, r *http.Request) User {
-	k := r.Header.Get("X-API-Key")
-	usingKey := k != "" && strings.HasPrefix(r.URL.Path, "/v1/")
+	raw := requestAPIKey(r)
+	p := r.URL.Path
+	apiSurface := strings.HasPrefix(p, "/v1/") || p == "/mcp" || p == "/tools.json"
+	if raw != "" && apiSurface {
+		u, _, _, ok := resolveAPIKey(t, raw)
+		if !ok {
+			return User{}
+		}
+		return u
+	}
+	if p == "/mcp" {
+		return User{}
+	}
 	var name, rev string
-	if usingKey {
-		name = read[string](t, "key:"+k)
-	} else if !strings.HasPrefix(r.URL.Path, "/v1/") || r.Header.Get("X-Debug") == "1" || r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+	if !strings.HasPrefix(p, "/v1/") || r.Header.Get("X-Debug") == "1" || r.Header.Get("Sec-Fetch-Site") == "same-origin" {
 		if session, ok := strings.CutPrefix(lookup(cookie(r), false), "session:"); ok {
 			name, rev, _ = strings.Cut(session, ":")
 		}
 	}
 	u := read[User](t, "user:"+name)
-	if usingKey && !u.Allows(k) {
-		return User{}
-	}
-	if u.Disabled || !usingKey && u.Revision != rev {
+	if u.Disabled || u.Revision != rev {
 		return User{}
 	}
 	return u
@@ -316,7 +382,15 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	verificationPage(t, r, p)
 	if p.Me.Name != "" && p.Path == "/member" {
 		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
+		p.AutoBill = read[AutoBillConfig](t, "auto-bill:"+p.Me.Name)
+		p.Webhook = read[WebhookConfig](t, "webhook:"+p.Me.Name)
+		p.WebhookLogs = read[[]string](t, "webhook-log:"+p.Me.Name)
 		memberSummary(t, p)
+		if tok := r.URL.Query().Get("newkey"); tok != "" {
+			if plain, ok := strings.CutPrefix(lookup(tok, true), "oncekey:"+p.Me.Name+":"); ok {
+				p.NewKeyPlain = plain
+			}
+		}
 	}
 
 	if p.Me.Name != "" {
@@ -642,6 +716,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var codes []string
+	var newKeyToken string
 	e := db.Update(func(t *bolt.Tx) error {
 		u = current(t, r)
 		invalid := fmt.Errorf("无权限或参数错误")
@@ -702,6 +777,31 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return communityAction(t, r, u, op)
 		case "addkey", "delkey":
 			return keys(t, u, op, f("key"))
+		case "addhashkey":
+			tok, err := addHashedKey(t, u)
+			if err != nil {
+				return err
+			}
+			newKeyToken = tok
+			return nil
+		case "delhashkey":
+			return delHashedKey(t, u, f("key"))
+		case "auto-bill":
+			return autoBillAction(t, u, r)
+		case "webhook-save":
+			return webhookSaveAction(t, u, r)
+		case "webhook-test":
+			return webhookTestAction(t, u)
+		case "save-pipeline":
+			if !u.Admin {
+				return invalid
+			}
+			return savePipelineAction(t, r)
+		case "del-pipeline":
+			if !u.Admin {
+				return invalid
+			}
+			return delPipelineAction(t, r)
 		case "vip":
 			return buy(t, u, r)
 		case "redeem":
@@ -764,6 +864,18 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "meter" {
 		goTo("/admin/revenue?id=" + url.QueryEscape(f("id")))
+		return
+	}
+	if op == "webhook-save" || op == "webhook-test" {
+		goTo("/member#webhooks")
+		return
+	}
+	if op == "auto-bill" {
+		goTo("/member#spend")
+		return
+	}
+	if newKeyToken != "" {
+		goTo("/member?newkey=" + url.QueryEscape(newKeyToken) + "#keys")
 		return
 	}
 	if op == "spend-limit" {

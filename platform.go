@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	bolt "go.etcd.io/bbolt"
+	"io"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -31,6 +36,13 @@ type KeyRule struct {
 	Key, IPs, Scope, App, Last string
 	Disabled                   bool
 	Calls, Errors              int
+	MinuteLimit, DailyLimit    int    `json:",omitempty"`
+	DailySpendLimit            int    `json:",omitempty"`
+	RequireSign                bool   `json:",omitempty"`
+	Secret                     string `json:",omitempty"`
+	Masked                     string `json:",omitempty"`
+	Hash                       string `json:",omitempty"`
+	Hashed                     bool   `json:",omitempty"`
 }
 type Verification struct{ Account, Legal, Ref, State, When, Note string }
 type Platform struct {
@@ -220,13 +232,25 @@ func calendarPage(t *bolt.Tx, p *Page) {
 	}
 }
 func keyRule(t *bolt.Tx, k string) KeyRule { v := read[KeyRule](t, "rule:"+k); v.Key = k; return v }
+
+var errSignature = fmt.Errorf("请求签名无效或已过期")
+
 func keyPermitted(t *bolt.Tx, r *http.Request, id string) bool {
-	key := r.Header.Get("X-API-Key")
-	if key == "" {
+	_, ruleKey, _, raw := requestKeyContext(t, r)
+	if raw == "" {
 		return true
 	}
-	v := keyRule(t, key)
-	if v.Disabled || v.Expires != "" && v.Expires < today() || v.Method != "" && v.Method != r.Method {
+	if ruleKey == "" {
+		return false
+	}
+	return keyPermittedFor(t, r, ruleKey, id, r.Method)
+}
+func keyPermittedFor(t *bolt.Tx, r *http.Request, ruleKey, id, method string) bool {
+	if ruleKey == "" {
+		return true
+	}
+	v := keyRule(t, ruleKey)
+	if v.Disabled || v.Expires != "" && v.Expires < today() || v.Method != "" && v.Method != method {
 		return false
 	}
 	if v.Scope != "" && !slices.Contains(strings.Fields(v.Scope), id) {
@@ -246,9 +270,46 @@ func keyPermitted(t *bolt.Tx, r *http.Request, id string) bool {
 	}
 	return false
 }
+func verifyKeySignature(rule KeyRule, r *http.Request) error {
+	if !rule.RequireSign || rule.Secret == "" {
+		return nil
+	}
+	tsStr := strings.TrimSpace(r.Header.Get("X-Timestamp"))
+	sigHex := strings.TrimSpace(r.Header.Get("X-Signature"))
+	ts, err := strconv.ParseInt(tsStr, 10, 64)
+	if err != nil || tsStr == "" || sigHex == "" {
+		return errSignature
+	}
+	now := time.Now().Unix()
+	if ts < now-300 || ts > now+300 {
+		return errSignature
+	}
+	sigBytes, err := hex.DecodeString(sigHex)
+	if err != nil || len(sigBytes) != sha256.Size {
+		return errSignature
+	}
+	var body []byte
+	if r.Body != nil {
+		var readErr error
+		body, readErr = io.ReadAll(io.LimitReader(r.Body, (5<<20)+1))
+		if readErr != nil || len(body) > 5<<20 {
+			return errSignature
+		}
+		_ = r.Body.Close()
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	bodySum := sha256.Sum256(body)
+	canonical := fmt.Sprintf("%s\n%s\n%s\n%d\n%x", r.Method, r.URL.Path, r.URL.RawQuery, ts, bodySum)
+	mac := hmac.New(sha256.New, []byte(rule.Secret))
+	mac.Write([]byte(canonical))
+	if !hmac.Equal(mac.Sum(nil), sigBytes) {
+		return errSignature
+	}
+	return nil
+}
 func saveRule(t *bolt.Tx, u User, r *http.Request) error {
 	k := r.PostFormValue("key")
-	if k == "" || !u.Allows(k) {
+	if k == "" || (!u.Allows(k) && !u.AllowsHashed(k)) {
 		return fmt.Errorf("密钥无效或不属于当前账号")
 	}
 	split := func(s string) []string { return strings.Fields(strings.ReplaceAll(s, ",", " ")) }
@@ -298,6 +359,45 @@ func saveRule(t *bolt.Tx, u User, r *http.Request) error {
 			return fmt.Errorf("应用名最多 40 字")
 		}
 		v.Disabled = r.PostFormValue("disabled") == "1"
+	}
+	if r.PostForm.Has("minute_limit") {
+		n, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("minute_limit")))
+		if r.PostFormValue("minute_limit") == "" {
+			n, err = 0, nil
+		}
+		if err != nil || n < 0 || n > 3000 {
+			return fmt.Errorf("每分钟限额须在 0 到 3000 之间")
+		}
+		v.MinuteLimit = n
+	}
+	if r.PostForm.Has("daily_limit") {
+		n, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("daily_limit")))
+		if r.PostFormValue("daily_limit") == "" {
+			n, err = 0, nil
+		}
+		if err != nil || n < 0 || n > 1000000 {
+			return fmt.Errorf("每日限额须在 0 到 1000000 之间")
+		}
+		v.DailyLimit = n
+	}
+	if r.PostForm.Has("daily_spend_limit") {
+		n, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("daily_spend_limit")))
+		if r.PostFormValue("daily_spend_limit") == "" {
+			n, err = 0, nil
+		}
+		if err != nil || n < 0 || n > 100000000 {
+			return fmt.Errorf("日消费上限须在 0 到 100000000 分之间")
+		}
+		v.DailySpendLimit = n
+	}
+	if r.PostForm.Has("require_sign") || r.PostForm.Has("app") {
+		v.RequireSign = r.PostFormValue("require_sign") == "1"
+		if v.RequireSign && v.Secret == "" {
+			v.Secret = rand.Text()
+		}
+	}
+	if r.PostFormValue("rotate_secret") == "1" {
+		v.Secret = rand.Text()
 	}
 	return put(t, "rule:"+k, v)
 }
@@ -352,6 +452,11 @@ func platformPage(t *bolt.Tx, p *Page) {
 		for _, k := range append([]string{p.Me.Key}, p.Me.Keys...) {
 			if p.Me.Allows(k) {
 				p.Rules = append(p.Rules, keyRule(t, k))
+			}
+		}
+		for _, id := range p.Me.HashedKeys {
+			if p.Me.AllowsHashed(id) {
+				p.Rules = append(p.Rules, keyRule(t, id))
 			}
 		}
 	}

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
-_MODES = {"free", "Trial", "Pass", "Pack", "Balance"}
+_MODES = {"free", "Trial", "Pass", "Pack", "Balance", "Auto"}
 _ID_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 
@@ -68,7 +68,7 @@ def stream(site, key=""):
             headers["X-API-Key"] = str(key)
         if mode != "free":
             headers["X-Use-" + mode] = "1"
-        if mode == "Balance" and max_fee is not None:
+        if mode in ("Balance", "Auto") and max_fee is not None:
             headers["X-Max-Fee"] = str(int(max_fee))
         q_text = "" if q is None else str(q)
         if file is not None:

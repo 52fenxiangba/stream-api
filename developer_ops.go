@@ -174,7 +174,7 @@ func importBatch(t *bolt.Tx, data string) error {
 		if err := l.validate(); err != nil {
 			return fmt.Errorf("第 %d 条：%w", i+1, err)
 		}
-		if seen[l.ID] || !validGroup(l.Group) || !endpointOK(l.Endpoint) || l.Fee < 0 || l.Fee > 100000 {
+		if l.ID == "pipe" || l.ID == "multi" || seen[l.ID] || !validGroup(l.Group) || !endpointOK(l.Endpoint) || l.Fee < 0 || l.Fee > 100000 {
 			return fmt.Errorf("第 %d 条 %s 的路径重复、分类、数据源授权或价格无效", i+1, l.ID)
 		}
 		seen[l.ID] = true

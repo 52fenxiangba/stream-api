@@ -22,6 +22,7 @@ var adminMenu = []menuItem{
 	{"sources", "数据源管理", "", "M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2"},
 	{"bulk", "批量操作", "", "M3 6h18M3 12h18M3 18h18"},
 	{"new", "新增接口", "", "M12 4v16M4 12h16"},
+	{"pipelines", "接口编排", "", "M4 5h6v5H4z M14 14h6v5h-6z M10 7.5h4v9h0"},
 	{"verification", "开发者实名", "", "M3 4h18v16H3z M7 12l3 3 7-7"},
 	{"submissions", "投稿审核", "", "M4 3h16v18H4z M8 12l3 3 5-6"},
 	{"feedback", "评价与反馈", "", "M3 4h18v13H9l-6 4z M7 9h10M7 13h6"},
@@ -112,6 +113,9 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		switch p.Tab {
 		case "performance":
 			performancePage(&p)
+		case "pipelines":
+			p.Pipelines = pipelinesSorted(t)
+			p.PipeAPIs = usablePipeAPIs(t)
 		case "overview", "apis":
 			p.Items = list(t)
 			for _, a := range p.Items {
@@ -277,6 +281,8 @@ func adminReturn(op string) string {
 		return "/admin/apis"
 	case "api", "new":
 		return "/admin/apis"
+	case "save-pipeline", "del-pipeline":
+		return "/admin/pipelines"
 	case "adjust", "toggle":
 		return "/admin/users"
 	case "plan":
