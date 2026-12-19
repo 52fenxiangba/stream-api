@@ -754,9 +754,8 @@ showMemberAnchor()
 const brandImg=document.querySelector('.brand img')
 if(brandImg){
  const useFallback=()=>{
-  brandImg.hidden=true
-  const fb=brandImg.parentElement?.querySelector('.brand-fallback')
-  if(fb)fb.hidden=false
+  const fb=brandImg.dataset.fallback
+  if(fb&&brandImg.getAttribute('src')!==fb)brandImg.src=fb
  }
  brandImg.addEventListener('error',useFallback,{once:true})
  if(brandImg.complete&&brandImg.naturalWidth===0)useFallback()

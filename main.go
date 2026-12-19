@@ -296,6 +296,26 @@ func main() {
 	}
 }
 
+func siteFavicon(fallback http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var custom string
+		if db != nil {
+			_ = db.View(func(t *bolt.Tx) error {
+				s := settings(t)
+				if s.Favicon != "" && validLogoURL(s.Favicon) {
+					custom = s.Favicon
+				}
+				return nil
+			})
+		}
+		if custom != "" {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.Redirect(w, r, custom, http.StatusFound)
+			return
+		}
+		fallback(w, r)
+	}
+}
 func routes() http.Handler {
 	m := siteMux()
 	return protected(m)
@@ -321,9 +341,11 @@ func siteMux() *http.ServeMux {
 	m.Handle("POST /action", http.NewCrossOriginProtection().Handler(http.HandlerFunc(action)))
 	m.HandleFunc("POST /notify/{channel}", notify)
 	m.HandleFunc("GET /notify/epay", func(w http.ResponseWriter, r *http.Request) { r.SetPathValue("channel", "epay"); notify(w, r) })
-	for _, file := range []string{"site.css", "site.js", "orbit.svg", "azure.svg", "river.svg", "harbor.svg", "violet.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js"} {
+	for _, file := range []string{"site.css", "site.js", "orbit.svg", "azure.svg", "river.svg", "harbor.svg", "violet.svg", "ridges.svg", "dusk.svg", "admin.css", "admin.js", "logo.svg", "favicon.ico", "apple-touch-icon.png"} {
 		m.HandleFunc("GET /ui/"+file, staticAsset(file))
 	}
+	m.HandleFunc("GET /favicon.ico", siteFavicon(staticAsset("favicon.ico")))
+	m.HandleFunc("GET /apple-touch-icon.png", staticAsset("apple-touch-icon.png"))
 	m.HandleFunc("GET /knowledge.json", knowledge)
 	m.HandleFunc("GET /covers/{slug}", publicCover)
 	m.HandleFunc("GET /llms.txt", geoDocs)

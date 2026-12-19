@@ -10,7 +10,7 @@ a:hover{text-decoration:underline}button:hover,.primary:hover{filter:brightness(
 aside{position:fixed;inset:0 auto 0 0;width:var(--rail);background:#102739;color:white;display:flex;flex-direction:column;z-index:5}
 .brand,header,.heading,.head,.line,.adminbar{display:flex;align-items:center;gap:14px}
 .brand{padding:22px;min-height:82px;font-size:20px;font-weight:720;overflow-wrap:anywhere}
-.brand svg{flex:none}nav{padding:0 15px 16px;overflow:auto;scrollbar-width:thin;flex:1}nav small{display:block;color:#a7baca;font-size:12px;letter-spacing:1px;margin:20px 14px 7px}nav small:first-child{margin-top:4px}
+.brand svg,.brand img{flex:none;object-fit:contain}nav{padding:0 15px 16px;overflow:auto;scrollbar-width:thin;flex:1}nav small{display:block;color:#a7baca;font-size:12px;letter-spacing:1px;margin:20px 14px 7px}nav small:first-child{margin-top:4px}
 nav a{color:#e2eaf0;justify-content:start;width:100%;padding:0 15px;gap:14px;border-radius:11px;margin-bottom:2px;font-size:15px}
 nav a:hover,aside button:hover{background:#234459;text-decoration:none}nav [aria-current]{background:#007b71;color:white;font-weight:600}
 aside form{margin:0;padding:8px 15px;border-top:1px solid #2f485c}aside button{background:none;width:100%;color:#dce9f3}

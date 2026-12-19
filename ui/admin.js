@@ -342,3 +342,12 @@ document.addEventListener('submit',e=>{
  const op=e.submitter?.value||e.target.querySelector('button[name="op"]')?.value
  if(['cards','backup','export'].includes(op))setTimeout(()=>reloadAdminCaptcha(null),1200)
 })
+const adminBrandImg=document.querySelector('.brand img')
+if(adminBrandImg){
+ const useFallback=()=>{
+  const fb=adminBrandImg.dataset.fallback
+  if(fb&&adminBrandImg.getAttribute('src')!==fb)adminBrandImg.src=fb
+ }
+ adminBrandImg.addEventListener('error',useFallback,{once:true})
+ if(adminBrandImg.complete&&adminBrandImg.naturalWidth===0)useFallback()
+}

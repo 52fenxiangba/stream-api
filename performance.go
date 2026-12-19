@@ -333,30 +333,39 @@ func staticAsset(file string) http.HandlerFunc {
 	if file == "site.css" {
 		raw = bytes.ReplaceAll(raw, []byte(".svg)"), []byte(".svg?v="+releaseVersion+")"))
 	}
-	var buf bytes.Buffer
-	z := gzip.NewWriter(&buf)
-	z.Write(raw)
-	z.Close()
 	contentType := map[string]string{
 		".css": "text/css; charset=utf-8",
 		".js":  "application/javascript; charset=utf-8",
 		".svg": "image/svg+xml",
+		".ico": "image/x-icon",
+		".png": "image/png",
 	}[path.Ext(file)]
 	if contentType == "" {
 		contentType = mime.TypeByExtension(path.Ext(file))
 	}
+	canGzip := compressibleType(contentType)
+	var gzBytes []byte
+	if canGzip {
+		var buf bytes.Buffer
+		z := gzip.NewWriter(&buf)
+		z.Write(raw)
+		z.Close()
+		gzBytes = buf.Bytes()
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", contentType)
-		h.Set("Vary", "Accept-Encoding")
 		h.Set("Cache-Control", "public, no-cache")
 		if r.URL.Query().Get("v") == releaseVersion {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		body := raw
-		if acceptsGzip(r) {
-			body = buf.Bytes()
-			h.Set("Content-Encoding", "gzip")
+		if canGzip {
+			h.Set("Vary", "Accept-Encoding")
+			if acceptsGzip(r) {
+				body = gzBytes
+				h.Set("Content-Encoding", "gzip")
+			}
 		}
 		h.Set("ETag", fmt.Sprintf(`"%s-%s-%d"`, file, releaseVersion, len(body)))
 		http.ServeContent(w, r, file, time.Time{}, bytes.NewReader(body))

@@ -286,3 +286,143 @@ func TestV511SiteInspectionFixes(t *testing.T) {
 		}
 	}
 }
+
+func TestV512BuiltinBrandAndAdminOverride(t *testing.T) {
+	setup(t)
+	h := routes()
+
+	// 1. 默认留空：前后台与 404 均回退至内置透明 Logo / ICO / Apple Touch Icon
+	var admin User
+	if err := db.Update(func(tx *bolt.Tx) error {
+		admin = newUser("admin", "adminpass12345", true)
+		return saveUser(tx, admin)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sid := issue("session:admin:"+admin.Revision, 60)
+
+	wantLogo := `src="/ui/logo.svg?v=` + releaseVersion + `"`
+	wantIcon := `<link rel="icon" href="/favicon.ico?v=` + releaseVersion + `">`
+	wantApple := `<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=` + releaseVersion + `">`
+
+	for _, tc := range []struct {
+		path string
+		code int
+		auth bool
+	}{
+		{"/", 200, false},
+		{"/admin/settings", 200, true},
+		{"/not-found-brand-check", 404, false},
+	} {
+		req := httptest.NewRequest("GET", tc.path, nil)
+		if tc.auth {
+			req.AddCookie(&http.Cookie{Name: "stream", Value: sid})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		body := w.Body.String()
+		if w.Code != tc.code || !strings.Contains(body, wantLogo) || !strings.Contains(body, wantIcon) || !strings.Contains(body, wantApple) {
+			t.Fatalf("%s default brand check failed: code=%d", tc.path, w.Code)
+		}
+	}
+
+	// 内置静态品牌文件可直出且二进制不被 gzip 压缩
+	wIco := httptest.NewRecorder()
+	rIco := httptest.NewRequest("GET", "/favicon.ico", nil)
+	rIco.Header.Set("Accept-Encoding", "gzip")
+	h.ServeHTTP(wIco, rIco)
+	icoBytes := wIco.Body.Bytes()
+	if wIco.Code != 200 || !strings.Contains(wIco.Header().Get("Content-Type"), "image/x-icon") || wIco.Header().Get("Content-Encoding") != "" || len(icoBytes) < 6 || icoBytes[0] != 0 || icoBytes[1] != 0 || icoBytes[2] != 1 || icoBytes[3] != 0 {
+		t.Fatalf("/favicon.ico invalid: code=%d ct=%q enc=%q len=%d", wIco.Code, wIco.Header().Get("Content-Type"), wIco.Header().Get("Content-Encoding"), len(icoBytes))
+	}
+
+	wSvg := httptest.NewRecorder()
+	h.ServeHTTP(wSvg, httptest.NewRequest("GET", "/ui/logo.svg", nil))
+	if wSvg.Code != 200 || !strings.Contains(wSvg.Header().Get("Content-Type"), "image/svg+xml") || !strings.Contains(wSvg.Body.String(), "<svg") {
+		t.Fatalf("/ui/logo.svg invalid: code=%d ct=%q", wSvg.Code, wSvg.Header().Get("Content-Type"))
+	}
+
+	wPng := httptest.NewRecorder()
+	rPng := httptest.NewRequest("GET", "/apple-touch-icon.png", nil)
+	rPng.Header.Set("Accept-Encoding", "gzip")
+	h.ServeHTTP(wPng, rPng)
+	pngBytes := wPng.Body.Bytes()
+	if wPng.Code != 200 || !strings.Contains(wPng.Header().Get("Content-Type"), "image/png") || wPng.Header().Get("Content-Encoding") != "" || len(pngBytes) < 8 || pngBytes[0] != 137 || pngBytes[1] != 80 || pngBytes[2] != 78 || pngBytes[3] != 71 {
+		t.Fatalf("/apple-touch-icon.png invalid: code=%d ct=%q enc=%q len=%d", wPng.Code, wPng.Header().Get("Content-Type"), wPng.Header().Get("Content-Encoding"), len(pngBytes))
+	}
+
+	// 2. 后台拒绝裸根地址 favicon；保存合法自定义地址（含空格裁剪）后自动复用
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return manage(tx, form16(url.Values{
+			"brand":   {"我爱API"},
+			"title":   {"接口目录"},
+			"desc":    {"开发者接口平台"},
+			"logo":    {"https://cdn.example.com/my-logo.png"},
+			"favicon": {"https://api.52fxb.com/"},
+		}), "settings", nil)
+	}); err == nil {
+		t.Fatal("expected bare root favicon URL to be rejected")
+	}
+
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return manage(tx, form16(url.Values{
+			"brand":   {"我爱API"},
+			"title":   {"接口目录"},
+			"desc":    {"开发者接口平台"},
+			"logo":    {" https://cdn.example.com/my-logo.png "},
+			"favicon": {" https://cdn.example.com/my.ico "},
+		}), "settings", nil)
+	}); err != nil {
+		t.Fatalf("save custom brand settings failed: %v", err)
+	}
+
+	wHomeCustom := httptest.NewRecorder()
+	h.ServeHTTP(wHomeCustom, httptest.NewRequest("GET", "/", nil))
+	if !strings.Contains(wHomeCustom.Body.String(), `src="https://cdn.example.com/my-logo.png"`) || !strings.Contains(wHomeCustom.Body.String(), `<link rel="icon" href="https://cdn.example.com/my.ico">`) {
+		t.Fatal("homepage did not reuse custom admin logo/favicon URLs")
+	}
+
+	wAdmCustom := httptest.NewRecorder()
+	rAdmCustom := httptest.NewRequest("GET", "/admin/settings", nil)
+	rAdmCustom.AddCookie(&http.Cookie{Name: "stream", Value: sid})
+	h.ServeHTTP(wAdmCustom, rAdmCustom)
+	if !strings.Contains(wAdmCustom.Body.String(), `src="https://cdn.example.com/my-logo.png"`) || !strings.Contains(wAdmCustom.Body.String(), `<link rel="icon" href="https://cdn.example.com/my.ico">`) {
+		t.Fatal("admin page did not reuse custom admin logo/favicon URLs")
+	}
+
+	wRedir := httptest.NewRecorder()
+	h.ServeHTTP(wRedir, httptest.NewRequest("GET", "/favicon.ico", nil))
+	if wRedir.Code != http.StatusFound || wRedir.Header().Get("Location") != "https://cdn.example.com/my.ico" || wRedir.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("expected 302 redirect for custom /favicon.ico, got code=%d loc=%q cc=%q", wRedir.Code, wRedir.Header().Get("Location"), wRedir.Header().Get("Cache-Control"))
+	}
+
+	// 3. 后台清空后自动恢复内置品牌资源
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return manage(tx, form16(url.Values{
+			"brand":   {"我爱API"},
+			"title":   {"接口目录"},
+			"desc":    {"开发者接口平台"},
+			"logo":    {""},
+			"favicon": {""},
+		}), "settings", nil)
+	}); err != nil {
+		t.Fatalf("clear custom brand settings failed: %v", err)
+	}
+	wIcoBack := httptest.NewRecorder()
+	h.ServeHTTP(wIcoBack, httptest.NewRequest("GET", "/favicon.ico", nil))
+	if wIcoBack.Code != 200 || !strings.Contains(wIcoBack.Header().Get("Content-Type"), "image/x-icon") {
+		t.Fatalf("clearing favicon did not restore built-in ICO: code=%d", wIcoBack.Code)
+	}
+
+	// 4. 历史库残留无效裸根 Logo 时自动回退至内置 Logo
+	if err := db.Update(func(tx *bolt.Tx) error {
+		return put(tx, "settings", Settings{Name: "我爱API", Title: "接口目录", Desc: "开发者接口平台", Logo: "https://api.52fxb.com/"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wLegacy := httptest.NewRecorder()
+	h.ServeHTTP(wLegacy, httptest.NewRequest("GET", "/", nil))
+	if !strings.Contains(wLegacy.Body.String(), wantLogo) {
+		t.Fatal("legacy bare root Logo did not fall back to built-in logo.svg")
+	}
+}

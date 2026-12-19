@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Title}} · {{.Site.Name}} 管理后台</title><meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/ui/admin.css?v={{version}}"></head>
+<title>{{.Title}} · {{.Site.Name}} 管理后台</title><meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/ui/admin.css?v={{version}}"><link rel="icon" href="{{.Site.FaviconURL}}"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{version}}"></head>
 <body data-palette="{{.Palette}}"><a class="skip" href="#content">跳至主内容</a>
 <button class="backdrop" aria-label="关闭导航" hidden></button>
-<aside id="sidebar"><div class="brand"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#00a294"/><path d="M6 17C18 17 14 7 29 9M6 23C20 24 16 13 30 15M8 28C23 29 19 19 29 21" stroke="white" stroke-width="3" fill="none"/></svg>{{.Site.Name}}<button class="mobile" id="close" aria-label="关闭菜单">×</button></div>
+<aside id="sidebar"><div class="brand"><img width="36" height="36" alt="" src="{{.Site.LogoURL}}" data-fallback="/ui/logo.svg?v={{version}}">{{.Site.Name}}<button class="mobile" id="close" aria-label="关闭菜单">×</button></div>
 <label class="navfind"><input type="search" id="navfind" placeholder="查找后台功能" aria-label="查找后台功能"></label><nav aria-label="后台功能">{{range .Menu}}{{if .Group}}<small>{{.Group}}</small>{{end}}
 <a href="/admin/{{.ID}}" {{if eq $.Tab .ID}}aria-current="page"{{end}}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{.Icon}}"/></svg>{{.Name}}</a>{{end}}</nav>
 <form action="/action" method="post"><button name="op" value="logout">退出登录</button></form></aside>

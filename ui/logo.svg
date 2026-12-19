@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- 对称圆润几何爱心轮廓 -->
+    <path id="heart-shape" d="M 256 124 C 216 56, 72 58, 52 178 C 34 282, 134 360, 240 442 Q 256 454 272 442 C 378 360, 478 282, 460 178 C 440 58, 296 56, 256 124 Z"/>
+    <clipPath id="heart-clip">
+      <use href="#heart-shape"/>
+    </clipPath>
+
+    <!-- 主底色：薄荷青 -> 翡翠青 -> 科技蓝 -->
+    <linearGradient id="bg-base" x1="8%" y1="6%" x2="92%" y2="94%">
+      <stop offset="0%" stop-color="#38e8cb"/>
+      <stop offset="48%" stop-color="#008c85"/>
+      <stop offset="100%" stop-color="#194db4"/>
+    </linearGradient>
+
+    <!-- 左侧流动溪流丝带 -->
+    <linearGradient id="ribbon-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5ef5db" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#06a8a2" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#007876" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- 右侧叠层天青丝带 -->
+    <linearGradient id="ribbon-right" x1="15%" y1="5%" x2="95%" y2="95%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.62"/>
+      <stop offset="52%" stop-color="#0284c7" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#1e40af" stop-opacity="0.88"/>
+    </linearGradient>
+
+    <!-- 顶部柔和高光 -->
+    <radialGradient id="top-sheen" cx="32%" cy="18%" r="52%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 代码符号柔和立体阴影 -->
+    <filter id="code-shadow" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#083344" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- 爱心主体（外侧纯透明，无外框与背景） -->
+  <g clip-path="url(#heart-clip)">
+    <rect x="0" y="0" width="512" height="512" fill="url(#bg-base)"/>
+    <!-- 右下叠层流动丝带 -->
+    <path d="M 278 30 C 202 150, 290 250, 178 380 L 140 500 L 520 500 L 520 30 Z" fill="url(#ribbon-right)"/>
+    <!-- 左上溪流高光波带 -->
+    <path d="M -20 40 L 290 40 C 210 155, 130 210, 42 320 L -20 340 Z" fill="url(#ribbon-left)"/>
+    <!-- 纤细动感流线 -->
+    <path d="M 28 302 C 138 228, 224 274, 342 152 C 398 94, 444 96, 492 122" fill="none" stroke="#99f6e4" stroke-opacity="0.28" stroke-width="10" stroke-linecap="round"/>
+    <!-- 顶部柔光 -->
+    <ellipse cx="168" cy="148" rx="145" ry="96" fill="url(#top-sheen)"/>
+  </g>
+
+  <!-- 中心光学居中 API 代码符号 < / > -->
+  <g filter="url(#code-shadow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 左尖括号 < -->
+    <path d="M 192 192 L 132 248 L 192 304" stroke="#ffffff" stroke-width="26"/>
+    <!-- 右尖括号 > -->
+    <path d="M 320 192 L 380 248 L 320 304" stroke="#ffffff" stroke-width="26"/>
+    <!-- 中间斜杠 / -->
+    <path d="M 278 174 L 234 322" stroke="#d8fff8" stroke-width="24"/>
+  </g>
+</svg>

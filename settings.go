@@ -5,8 +5,22 @@ import (
 )
 
 type Settings struct {
-	Name, Title, Desc, Keywords, Logo, Notice, Popup, Contact, ICP string
-	Maintenance                                                    bool
+	Name, Title, Desc, Keywords, Logo, Favicon, Notice, Popup, Contact, ICP string
+	Maintenance                                                             bool
+}
+
+func (s Settings) LogoURL() string {
+	if s.Logo != "" && validLogoURL(s.Logo) {
+		return s.Logo
+	}
+	return "/ui/logo.svg?v=" + releaseVersion
+}
+
+func (s Settings) FaviconURL() string {
+	if s.Favicon != "" && validLogoURL(s.Favicon) {
+		return s.Favicon
+	}
+	return "/favicon.ico?v=" + releaseVersion
 }
 
 func settings(t *bolt.Tx) Settings {

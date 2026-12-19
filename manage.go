@@ -181,8 +181,8 @@ func manage(t *bolt.Tx, r *http.Request, op string, codes *[]string) error {
 		}
 		return bad
 	case "settings":
-		s := Settings{Name: f("brand"), Title: f("title"), Desc: f("desc"), Keywords: f("keywords"), Notice: f("notice"), Popup: f("popup"), Contact: f("contact"), ICP: f("icp"), Logo: f("logo"), Maintenance: f("maintenance") != ""}
-		if s.Name == "" || len([]rune(s.Name)) > 10 || s.Title == "" || len([]rune(s.Title+" - "+s.Name)) > 32 || s.Desc == "" || len([]rune(s.Desc)) > 200 || !validLogoURL(s.Logo) {
+		s := Settings{Name: f("brand"), Title: f("title"), Desc: f("desc"), Keywords: f("keywords"), Notice: f("notice"), Popup: f("popup"), Contact: f("contact"), ICP: f("icp"), Logo: strings.TrimSpace(f("logo")), Favicon: strings.TrimSpace(f("favicon")), Maintenance: f("maintenance") != ""}
+		if s.Name == "" || len([]rune(s.Name)) > 10 || s.Title == "" || len([]rune(s.Title+" - "+s.Name)) > 32 || s.Desc == "" || len([]rune(s.Desc)) > 200 || !validLogoURL(s.Logo) || !validLogoURL(s.Favicon) {
 			return bad
 		}
 		return put(t, "settings", s)
