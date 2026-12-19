@@ -118,6 +118,9 @@ func redeem(t *bolt.Tx, u User, s string) error {
 	return saveUser(t, u)
 }
 func ledger(t *bolt.Tx, u User, reason string, delta int) error {
+	if err := checkLedger(t, u, delta); err != nil {
+		return err
+	}
 	if delta < 0 {
 		w := read[Warning](t, "warn:"+u.Name)
 		if w.On && u.Balance <= w.Balance && u.Balance-delta > w.Balance {

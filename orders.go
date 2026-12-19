@@ -20,6 +20,11 @@ func indexOrder(t *bolt.Tx, o Order) error {
 	return nil
 }
 func migrate(t *bolt.Tx) error {
+	if read[string](t, "share-check-start") == "" {
+		if err := put(t, "share-check-start", today()); err != nil {
+			return err
+		}
+	}
 	if err := migrateCash(t); err != nil {
 		return err
 	}

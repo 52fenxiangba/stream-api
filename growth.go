@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "5.1.2"
+const releaseVersion = "5.2.0-beta.2"
 
 type Perks struct {
 	Name                      string

@@ -286,6 +286,9 @@ func mcpHandler(w http.ResponseWriter, r *http.Request) {
 			if e := cleanExpired(t); e != nil {
 				return e
 			}
+			if err := callToken(t, r, user, false); err != nil {
+				return err
+			}
 			mode = effectivePaymentMode(t, r, user)
 			if a.Fee > 0 {
 				releasePaid, resolvedMode, allowed = reservePaidFlightMode(t, r, user, a, mode)
@@ -295,6 +298,10 @@ func mcpHandler(w http.ResponseWriter, r *http.Request) {
 			return err
 		})
 		writeGatewayHeaders(w, reqID, rl, resolvedMode)
+		if code := tokenStatus(e); code != 0 {
+			mcpErr(w, code, req.ID, -32000, e.Error())
+			return
+		}
 		if e == errSignature {
 			recordAPIObs(id, 401, time.Since(start).Microseconds())
 			mcpErr(w, 401, req.ID, -32001, e.Error())

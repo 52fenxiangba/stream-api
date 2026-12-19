@@ -1,4 +1,7 @@
 {{define "revenue"}}
+{{with .ReviewBills}}<article><h2>自动对账 · {{.Problems}} 项待核对</h2><p>已建立流水基线的账户 {{.Wallets}} 个 · 待核对退款 {{.Refunds}} 笔</p>
+<p>打开本页时核对钱包末值、今日消费与退款状态。{{if .SharesReady}}已核对今日开发者分成。{{else}}升级后的首个完整自然日开始核对分成。{{end}}仅提示差异，不自动调账。</p>
+{{range .Notes}}<p role="alert">{{.}}</p>{{else}}<p>当前核对范围内未发现差异。</p>{{end}}{{if gt .Problems 30}}<p>仅展示前 30 项。</p>{{end}}</article>{{end}}
 <article><h2>近七日经营明细</h2>
 <p>消费按余额实扣统计，含会员、次数包、授权和按量付费。充值不重复计入。估算毛利扣除作者分成、净返佣和已配置的成功调用成本，未计税费与固定支出。</p>
 {{range $i,$v:=.RevenueDays}}<details {{if not $i}}open{{end}}><summary>{{.Day}} · 消费 ¥{{money .Spent}} · 估算毛利 ¥{{money .Margin}}</summary>

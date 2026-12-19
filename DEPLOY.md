@@ -1,6 +1,6 @@
 # 溪流 API 覆盖升级、恢复与首次部署
 
-本次程序基于 v5.1.2 的 feae504 修复提交，包含批量结算失败处理和流量重试。页面仍显示 5.1.2，请核对程序 SHA256。模板和静态文件已编入程序。不要把压缩包直接解压到运行目录或公开网站目录。
+本次为 v5.2.0-beta.2 预发布包，包含批量结算失败处理、流量重试、消费对账和可选的请求防重。请先在隔离环境验证后再安排升级。模板和静态文件已编入程序。不要把压缩包直接解压到运行目录或公开网站目录。
 
 ## 已有宝塔站点
 
@@ -14,10 +14,10 @@ df -h /www/server
 
 标准安装应显示 x86_64、用户 stream-api、工作目录 /www/server/stream-api/data、启动文件 /www/server/stream-api/stream-api。确认剩余空间能存放完整备份和新程序。预约维护时间，暂停外部写入，等待在途交易完成。先把后台数据库快照和配置加密存到服务器外。
 
-将 Linux amd64 ZIP 上传并解压到全新私有目录，例如 /root/stream-update。进入能看到 deploy.sh 的目录。下面命令逐条执行，任何报错立即停下。
+将 Linux amd64 ZIP 上传并解压到全新私有目录，例如 /tmp/apixiangmu。该目录必须由 root 持有，仅允许 root 写入，并确认文件来自可信发布包。不要在共享可写目录中以 root 执行脚本。进入能看到 deploy.sh 的目录。下面命令逐条执行，任何报错立即停下。
 
 ```bash
-cd /root/stream-update
+cd /tmp/apixiangmu
 bash deploy.sh check
 bash deploy.sh upgrade
 ```
@@ -37,10 +37,10 @@ cat stream-api.sha256
 
 ## 只回退程序，保留当前订单
 
-用于本次修复回退到原 v5.1.2。进入原解压目录，先列出备份，替换下方示例名称为**升级前**的备份名。脚本会再次备份当前状态。跨版本回退前核对数据库兼容性。
+旧版不识别请求防重标识，回退前先停止自动重试。回退期间的余额变化可能被新版标为流水不连续，需人工核对。进入原解压目录，先列出备份，替换下方示例名称为**升级前**的备份名。脚本会再次备份当前状态。跨版本回退前核对数据库兼容性。
 
 ```bash
-cd /root/stream-update
+cd /tmp/apixiangmu
 ls -lt /www/server/stream-api-backups/
 bash deploy.sh rollback snapshot.XXXXXXXX
 ```
@@ -50,7 +50,7 @@ bash deploy.sh rollback snapshot.XXXXXXXX
 **会覆盖当前数据库。** 仅在确认库丢失、损坏或必须回到指定快照时使用。先关闭外部写入与支付回调，另存当前数据，核对快照时间之后的订单、退款、充值和余额并准备补账。无法确认时不要执行。以下命令要求完整的脚本备份和明确的 RESTORE_DB 参数。
 
 ```bash
-cd /root/stream-update
+cd /tmp/apixiangmu
 bash deploy.sh restore snapshot.XXXXXXXX RESTORE_DB
 ```
 

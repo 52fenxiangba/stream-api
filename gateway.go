@@ -187,6 +187,7 @@ func executeTextAPI(ctx context.Context, a API, q string, r *http.Request) (any,
 	return cached(a, q, func() (any, int) { return sourceCtx(ctx, a, q) })
 }
 func today() string { return time.Now().In(zone).Format(time.DateOnly) }
+
 type RateLimitInfo struct {
 	Limit     int
 	Remaining int
@@ -199,6 +200,9 @@ func reserve(t *bolt.Tx, r *http.Request, u User) error {
 }
 
 func reserveN(t *bolt.Tx, r *http.Request, u User, n int) (RateLimitInfo, error) {
+	if err := callToken(t, r, u, true); err != nil {
+		return RateLimitInfo{}, err
+	}
 	if n < 1 {
 		n = 1
 	}
@@ -347,6 +351,9 @@ func call(w http.ResponseWriter, r *http.Request) {
 		if e := cleanExpired(t); e != nil {
 			return e
 		}
+		if err := callToken(t, r, user, false); err != nil {
+			return err
+		}
 		mode = effectivePaymentMode(t, r, user)
 		if a.Fee > 0 {
 			releasePaid, resolvedMode, allowed = reservePaidFlightMode(t, r, user, a, mode)
@@ -356,6 +363,10 @@ func call(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	writeGatewayHeaders(w, reqID, rl, resolvedMode)
+	if code := tokenStatus(e); code != 0 {
+		jsonReply(w, code, e.Error())
+		return
+	}
 	if e == errSignature {
 		recordAPIObs(id, 401, time.Since(start).Microseconds())
 		jsonReply(w, 401, e.Error())
@@ -548,8 +559,12 @@ func cleanExpired(t *bolt.Tx) error {
 			}
 		}
 	}
+	tokenCutoff := "call-token:" + dateAgo(1)
+	for k, _ := c.Seek([]byte("call-token:")); strings.HasPrefix(string(k), "call-token:") && string(k) < tokenCutoff; k, _ = c.Next() {
+		stale = append(stale, string(k))
+	}
 	keepCutoff := dateAgo(90)
-	for _, prefix := range []string{"buyer:", "alert:", "regions:", "keyspend:"} {
+	for _, prefix := range []string{"buyer:", "alert:", "regions:", "keyspend:", "share-check:"} {
 		for k, _ := c.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, _ = c.Next() {
 			rest := strings.TrimPrefix(string(k), prefix)
 			day, _, _ := strings.Cut(rest, ":")

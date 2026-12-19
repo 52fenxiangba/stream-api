@@ -1,4 +1,6 @@
-# 溪流 API v5.1.1
+# 溪流 API v5.2.0-beta.2
+
+本版供升级前验证。新增后台「消费与利润」自动对账和可选的 Idempotency-Key 请求防重。请先阅读 [部署与回滚](DEPLOY.md) 和 [计费说明](OPERATIONS.md#计费对账与重复请求保护)。
 
 Go 1.27.4，内嵌 HTML 模板、CSS、SVG 与原生浏览器脚本。业务逻辑和支付均用 Go 编写。单进程 bbolt 数据库，无需 Node 或 MySQL。适合小型站点，暂不支持多实例共用数据库。
 

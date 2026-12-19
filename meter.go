@@ -23,6 +23,7 @@ type Revenue struct {
 func (v Revenue) Margin() int { return v.Spent - v.Shares - v.Cost - v.Referral }
 
 type Billing struct {
+	ReviewBills                       BillReview
 	Meter                             Meter
 	MeterAPI                          API
 	TrialLeft, SpendLimit, TodaySpent int
@@ -52,7 +53,9 @@ func revenuePage(t *bolt.Tx, p *Page, id string) {
 		v.Day = d
 		p.RevenueDays = append(p.RevenueDays, v)
 	}
-	p.Buyers = scan[IncomeRank](t, "buyer:"+today()+":")
+	day := today()
+	p.Buyers = scan[IncomeRank](t, "buyer:"+day+":")
+	p.ReviewBills = reviewBills(t, day, p.Buyers)
 	sort.SliceStable(p.Buyers, func(i, j int) bool { return p.Buyers[i].Amount > p.Buyers[j].Amount })
 	p.Buyers = p.Buyers[:min(10, len(p.Buyers))]
 }
@@ -327,6 +330,13 @@ func chargeAPI(t *bolt.Tx, u User, a API, cost int, label string) error {
 		return e
 	}
 	if share := cost * a.Share / 100; owner != "" && share > 0 {
+		keyShare := "share-check:" + today() + ":" + owner
+		row := read[IncomeRank](t, keyShare)
+		row.Name = owner
+		row.Amount += share
+		if err := put(t, keyShare, row); err != nil {
+			return err
+		}
 		if err := creditProduct(t, owner, id, share); err != nil {
 			return err
 		}

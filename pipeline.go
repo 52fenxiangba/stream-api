@@ -309,6 +309,9 @@ func pipeCall(w http.ResponseWriter, r *http.Request) {
 			preStatus, preMsg = 400, "编排步骤数须在 2 到 5 步之间"
 			return nil
 		}
+		if err := callToken(t, r, user, false); err != nil {
+			return err
+		}
 		mode = effectivePaymentMode(t, r, user)
 		apis = make([]API, len(req.Steps))
 		resolvedModes = make([]string, len(req.Steps))
@@ -360,6 +363,10 @@ func pipeCall(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeGatewayHeaders(w, reqID, rl, "")
+	if code := tokenStatus(e); code != 0 {
+		jsonReply(w, code, e.Error())
+		return
+	}
 	if e == errSignature {
 		jsonReply(w, 401, e.Error())
 		return
@@ -549,6 +556,9 @@ func multiCall(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if err := callToken(t, r, user, false); err != nil {
+			return err
+		}
 		mode = effectivePaymentMode(t, r, user)
 		for i, it := range reqs {
 			if it.ID == "pipe" || it.ID == "multi" {
@@ -598,6 +608,10 @@ func multiCall(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeGatewayHeaders(w, reqID, rl, "")
+	if code := tokenStatus(e); code != 0 {
+		jsonReply(w, code, e.Error())
+		return
+	}
 	if e == errSignature {
 		jsonReply(w, 401, e.Error())
 		return
