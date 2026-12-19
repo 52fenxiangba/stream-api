@@ -15,9 +15,9 @@ done
 [[ -d $app && -d $app/data && ! -L $app && ! -L $app/data && ! -L $store ]] || fail '请核对标准安装路径'
 exec 9>"$app/.maintenance.lock"
 flock -n 9 || fail '另一个维护任务正在运行'
-[[ $(systemctl show -p WorkingDirectory --value "$unit") == "$app/data" &&
-   $(systemctl show -p User --value "$unit") == stream-api &&
-   $(systemctl show -p ExecStart --value "$unit") == *"path=$app/stream-api ;"* ]] || fail '服务路径或账号不符，已停止'
+[[ $(systemctl show -p WorkingDirectory "$unit") == "WorkingDirectory=$app/data" &&
+   $(systemctl show -p User "$unit") == User=stream-api &&
+   $(systemctl show -p ExecStart "$unit") == *"path=$app/stream-api ;"* ]] || fail '服务路径或账号不符，已停止'
 for f in stream-api service.env; do
   [[ -s $app/$f && ! -L $app/$f ]] || fail "请核对 $app/$f"
 done
