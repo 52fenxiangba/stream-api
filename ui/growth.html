@@ -8,10 +8,13 @@
 <label>新单价（分，零为免费）<input type="number" name="fee" min="0" max="100000"></label><label>目标分类<input name="group" maxlength="14"></label>
 {{template "captcha" .}}<button name="op" value="bulk">确认批量修改</button></form></article>
 {{else if eq .Tab "channels"}}
+{{if .SavedNotice}}<article role="status"><strong>{{.SavedNotice}}</strong></article>{{end}}
 {{range $id,$c:=.Policies}}<article><small>{{$id}} · {{if $c.Off}}已暂停{{else if index $.Available $id}}可下单{{else}}待配置{{end}}</small><h2>{{$c.Label}}</h2>
-<p>服务器配置项　SITE_URL（HTTPS）{{range index $.Requirements $id}} · {{.}}{{end}}</p>
+<p>可在下方直接保存渠道参数与密钥（无需修改服务器文件）。</p>
 <form method="post" action="/action"><input type="hidden" name="id" value="{{$id}}"><label>展示名称<input name="label" value="{{$c.Label}}" maxlength="18" required></label><label>最低金额（元）<input type="number" name="min" min="1" max="10000" value="{{$c.Min}}" required></label><label>最高金额（元）<input type="number" name="max" min="1" max="10000" value="{{$c.Max}}" required></label>
-<label><input type="checkbox" name="off" {{if $c.Off}}checked{{end}}>暂停新订单，保留历史订单回调</label>{{template "captcha" $}}<button name="op" value="channel">保存渠道</button></form></article>{{end}}
+<label><input type="checkbox" name="off" {{if $c.Off}}checked{{end}}>暂停新订单，保留历史订单回调</label>{{template "captcha" $}}<button name="op" value="channel">保存渠道</button></form>
+{{range $.ConfigGroups}}{{if eq .ID $id}}<details><summary>在线配置「{{.Title}}」密钥与地址</summary><p>{{.Desc}}</p><form method="post" action="/action"><input type="hidden" name="group" value="{{.ID}}"><input type="hidden" name="origin" value="channels">{{template "configFields" .}}<label>主管理员密码<input type="password" name="pass" required autocomplete="current-password"></label>{{template "captcha" $}}<button name="op" value="runtime-config">保存渠道密钥</button></form></details>{{end}}{{end}}</article>{{end}}
+<article><h2>订单核对与退款开关</h2><p>自动补查、原路退款与超时人工复核开关已接入 <a href="/admin/config#cfg-pay_ops">系统配置中心 →</a></p></article>
 {{else if eq .Tab "posts"}}
 {{template "publish-calendar" .}}
 <article><details id="tutorials"><summary>批量生成教程草稿</summary>

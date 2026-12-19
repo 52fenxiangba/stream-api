@@ -26,7 +26,7 @@
 <a href="/admin/ai?kind=seo&amp;target={{.APIID}}">查看 SEO 历史版本</a></article>{{end}}
 <article><h2>模型与用量</h2>
 {{if .Generator.Ready}}<p>{{.Generator.Model}} · 每日最多 {{.Generator.Limit}} 次请求，失败也计入。每日北京时间零点重置。</p>
-{{else}}<p>生成未启用。请在服务器设置 AI_ENDPOINT、AI_MODEL、AI_API_KEY 和 AI_DAILY_CALLS 后重启程序。</p>{{end}}
+{{else}}<p>生成未启用。请前往 <a href="/admin/config#cfg-ai">系统配置中心 →</a> 在线填写 AI_ENDPOINT、AI_MODEL、AI_API_KEY 与每日上限后即时生效。</p>{{end}}
 <details><summary>连接与计费设置</summary>
 <p>填入兼容 Chat Completions 的完整公网 HTTPS 请求地址。密钥只配置在服务器。AI_DAILY_CALLS 范围为 1 至 10000，填 0 关闭。</p>
 <p>AI_INPUT_PRICE 和 AI_OUTPUT_PRICE 分别为每百万输入和输出 tokens 的价格，单位为人民币分。未配置单价或服务商未返回用量的请求不计入估算，费用以实际账单为准。</p></details>

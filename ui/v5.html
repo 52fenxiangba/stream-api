@@ -40,3 +40,49 @@
 </details>{{else}}<p>暂无已保存的接口编排。</p>{{end}}</article>
 {{end}}
 {{end}}
+
+{{define "configFields"}}
+{{range .Fields}}
+{{if eq .Kind "bool"}}
+<label class="wide"><input type="checkbox" name="{{.Key}}" value="1" {{if eq .Value "1"}}checked{{end}}> {{.Label}}</label>
+{{else if or (eq .Kind "pem_priv") (eq .Kind "pem_pub")}}
+<label class="wide">{{.Label}} · {{if .Configured}}<strong>已配置</strong>{{else}}未配置{{end}}{{if .Sensitive}}（留空保留原值）{{end}}<textarea name="{{.Key}}" rows="4" placeholder="{{if .Sensitive}}可直接粘贴 -----BEGIN ... PEM 原文，或填服务器绝对路径；留空保持不变{{else}}可直接粘贴 PEM 原文，或填服务器绝对路径{{end}}">{{if not .Sensitive}}{{.Value}}{{end}}</textarea></label>
+{{if .Configured}}<label><input type="checkbox" name="clear_{{.Key}}" value="1"> 清除 {{.Key}}</label>{{end}}
+{{else if eq .Kind "list"}}
+<label class="wide">{{.Label}}{{if .Hint}}（{{.Hint}}）{{end}}<textarea name="{{.Key}}" rows="3" placeholder="{{.Hint}}">{{.Value}}</textarea></label>
+{{else if eq .Kind "secret"}}
+<label>{{.Label}} · {{if .Configured}}<strong>已配置</strong>{{else}}未配置{{end}}<input type="password" name="{{.Key}}" autocomplete="new-password" placeholder="{{if .Configured}}已保存，留空保持不变{{else}}填入后加密/安全保存{{end}}"></label>
+{{if .Configured}}<label><input type="checkbox" name="clear_{{.Key}}" value="1"> 清除 {{.Key}}</label>{{end}}
+{{else if eq .Kind "int"}}
+<label>{{.Label}}<input type="number" name="{{.Key}}" min="0" value="{{.Value}}" placeholder="0"></label>
+{{else}}
+<label>{{.Label}}{{if .Hint}}（{{.Hint}}）{{end}}<input type="text" name="{{.Key}}" value="{{.Value}}" placeholder="{{.Hint}}"></label>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "configCenter"}}
+{{if eq .Tab "config"}}
+{{if .SavedNotice}}<article role="status"><strong>{{.SavedNotice}}</strong></article>{{end}}
+<article><h2>全量系统配置中心</h2><p>所有支付渠道、AI 模型、短信/邮箱、上游白名单、推送令牌及运维开关均可在此直接修改并即时生效，无需修改服务器文件或重启服务。</p><p>启动级只读参数：<code>SITE_URL={{.SiteURLRO}}</code> · <code>LISTEN={{or .ListenRO "127.0.0.1:8080"}}</code>（需改端口或域名请通过宝塔反向代理及启动环境调整）。敏感密钥保存后不回显明文。</p></article>
+{{range .ConfigGroups}}
+<article id="cfg-{{.ID}}"><details {{if or (eq .ID "epay") (eq .ID "ops")}}open{{end}}><summary>{{.Title}}</summary><p>{{.Desc}}</p>
+<form method="post" action="/action">
+<input type="hidden" name="group" value="{{.ID}}">
+{{template "configFields" .}}
+<label>主管理员密码<input type="password" name="pass" required autocomplete="current-password"></label>
+{{template "captcha" $}}
+<button name="op" value="runtime-config">保存「{{.Title}}」</button>
+</form></details></article>
+{{end}}
+<article id="cfg-upstream-tokens"><h2>上游接口令牌（UPSTREAM_*）</h2><p>用于需要 Bearer Token 鉴权的自定义/动态上游接口。当前已保存：{{range .UpstreamTokens}}<code>{{.}}</code> {{else}}暂无{{end}}</p>
+<form method="post" action="/action">
+<label>令牌后缀（如 GEO 或 GEO_BACKUP1）<input name="token_name" required pattern="[A-Za-z0-9_]{1,64}" placeholder="GEO"></label>
+<label>Bearer Token 值（删除时可留空）<input type="password" name="token_value" autocomplete="new-password"></label>
+<label><input type="checkbox" name="remove" value="1"> 删除此令牌</label>
+<label>主管理员密码<input type="password" name="pass" required autocomplete="current-password"></label>
+{{template "captcha" .}}
+<button name="op" value="upstream-token">保存或删除令牌</button>
+</form></article>
+{{end}}
+{{end}}

@@ -2,7 +2,7 @@
 {{if eq .Tab "sources"}}
 <article><h2>上游健康排行</h2><p>全站缓存命中　{{.CacheSummary}}</p><p>按本次启动以来的成功率排序。缓存命中不计入请求，超时与重试分别统计。</p>
 {{range .SourceStats}}<p><strong>{{.ID}} · 第 {{.Position}} 源</strong>　{{.Host}}<br>{{if .Calls}}{{printf "%.1f" .Percent}}% 成功 · {{.OK}} / {{.Calls}} 次 · 平均 {{.Average}} ms · 最近状态 {{.Last}} · 连续失败 {{.Failures}} 次{{else}}暂无请求{{end}}</p>{{else}}<p>尚未配置上游。<a href="/admin/new">新增代理接口 →</a></p>{{end}}</article>
-<article id="route-list"><h2>路由与缓存</h2><p>仅允许服务器 ALLOWED_ENDPOINTS 中的完整地址。按顺序切换，每次调用总等待上限 12 秒。单源连续 3 次服务端错误且有可用下一源时，优先使用备用源 60 秒。清空备用地址即可移除。</p><label>筛选接口<input id="route-search" type="search" placeholder="输入名称或 ID"></label>
+<article id="route-list"><h2>路由与缓存</h2><p>仅允许 <a href="/admin/config#cfg-sources">系统配置中心 → ALLOWED_ENDPOINTS</a> 中的完整地址。按顺序切换，每次调用总等待上限 12 秒。单源连续 3 次服务端错误且有可用下一源时，优先使用备用源 60 秒。清空备用地址即可移除。</p><label>筛选接口<input id="route-search" type="search" placeholder="输入名称或 ID"></label>
 {{range .Routes}}<details><summary>{{.Name}} · {{.ID}} · {{if .Endpoint}}已配置{{else}}待配置{{end}}</summary><form action="/action" method="post">
 <input type="hidden" name="id" value="{{.ID}}">
 <fieldset class="wide"><legend>主数据源</legend><label>HTTPS 地址<input type="url" name="endpoint0" required value="{{.Endpoint}}"></label><label>参数名<input name="param0" value="{{.Param}}"></label><label>JSON 字段路径<input name="field0" placeholder="data.result" value="{{.FieldPath}}"></label></fieldset>

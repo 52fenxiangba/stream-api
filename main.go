@@ -24,7 +24,7 @@ import (
 //go:embed ui/* sdk/*
 var files embed.FS
 var tpl = template.Must(template.New("").Funcs(template.FuncMap{"version": func() string { return releaseVersion }, "selected": func(list []string, id string) bool { return slices.Contains(list, id) }, "splitFields": strings.Fields, "payload": func(s string) string { b, _ := json.Marshal(map[string]string{"q": s}); return string(b) }, "category": categoryURL, "money": money, "offer": offer, "height": barHeight, "rich": richText}).ParseFS(files, "ui/*.html"))
-var env = os.Getenv
+var env = readEnv
 var base = env("SITE_URL")
 
 type Day struct {
@@ -51,6 +51,7 @@ type Page struct {
 	Ops
 	Community
 	Dashboard
+	ConfigPage
 	Sponsors                      []string
 	Prev, Next, Income, Joins     int
 	Plans                         []Plan
@@ -192,6 +193,12 @@ func page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func main() {
+	if slices.Contains(os.Args[1:], "--reset-admin-password") {
+		if err := runResetAdminPassword(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if base == "" {
 		base = "http://127.0.0.1:8080"
 	}
@@ -210,6 +217,9 @@ func main() {
 		log.Fatal(e)
 	}
 	if e = db.Update(migrate); e != nil {
+		log.Fatal(e)
+	}
+	if e = db.View(loadRuntimeConfig); e != nil {
 		log.Fatal(e)
 	}
 	if e = db.View(loadDelivery); e != nil {
@@ -236,9 +246,7 @@ func main() {
 			fn(ctx)
 		})
 	}
-	if env("AUTO_RECONCILE") == "1" {
-		startLoop("pollPending", pollPending)
-	}
+	startLoop("pollPending", pollPending)
 	connectCache()
 	if e = db.Update(recoverAI); e != nil {
 		log.Fatal(e)
@@ -248,9 +256,7 @@ func main() {
 	startLoop("maintenanceLoop", maintenanceLoop)
 	startLoop("trafficLoop", trafficLoop)
 	startLoop("webhookLoop", webhookLoop)
-	if hookURL() != "" {
-		startLoop("sendAlerts", sendAlerts)
-	}
+	startLoop("sendAlerts", sendAlerts)
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           routes(),

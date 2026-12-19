@@ -49,6 +49,7 @@ var adminMenu = []menuItem{
 	{"finance", "财务流水", "", "M3 20h18M5 16v-4M12 16V4M19 16V8"},
 	{"links", "友情链接", "站点与系统", "M9 15l6-6M11 6l2-2a5 5 0 0 1 7 7l-3 3M13 18l-2 2a5 5 0 0 1-7-7l3-3"},
 	{"settings", "站点与公告", "", "M3 6h4m4 0h10M3 18h10m4 0h4M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"},
+	{"config", "系统配置", "", "M4 6h16M4 12h16M4 18h16 M8 4v4M16 10v4M10 16v4"},
 	{"audit", "操作日志", "", "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"},
 	{"ai", "AI 内容中心", "", "M4 4h16v16H4z M8 9h8M8 14h5"},
 	{"posts", "资讯与教程", "", "M4 3h16v18H4z M8 8h8M8 13h6"},
@@ -108,8 +109,14 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		portalPage(t, r, &p)
 		upstreamPage(t, &p)
 		deliveryPage(t, &p)
+		configPage(t, &p)
 		businessPage(t, r, &p)
 		loyaltyPage(t, &p)
+		if r.URL.Query().Get("saved") == "pass" {
+			p.SavedNotice = "密码已更新，其他设备已下线。"
+		} else if r.URL.Query().Get("saved") == "config" {
+			p.SavedNotice = "配置已保存并立即生效。"
+		}
 		switch p.Tab {
 		case "performance":
 			performancePage(&p)
@@ -289,6 +296,8 @@ func adminReturn(op string) string {
 		return "/admin/plans"
 	case "settings":
 		return "/admin/settings"
+	case "runtime-config", "upstream-token":
+		return "/admin/config"
 	case "link", "unlink":
 		return "/admin/links"
 	case "check", "refund":

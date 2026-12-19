@@ -61,7 +61,7 @@
 <article><small>近 14 天 · 百度蜘蛛</small><h2>{{.SpiderTotal}} 次页面访问</h2><p>必应 {{.BingTotal}} 次 · 谷歌 {{.GoogleTotal}} 次</p><p>按 User-Agent 中的 Baiduspider、bingbot 和 Googlebot 统计，身份未经验证。访问量不能代表收录量。</p><p>站点地图共 {{.IndexedPaths}} 个地址</p><a href="/admin/baidu">查看推送记录 →</a></article>
 <article><h2>每日明细</h2>{{range .Crawls}}<details><summary>{{.Day}}　百度 {{.Total}} · 必应 {{.Bing}} · 谷歌 {{.Google}}</summary>百度明细 · 首页 {{.Home}} · 接口文档 {{.Docs}} · 其他 {{.Other}}</details>{{end}}</article>
 {{else if eq .Tab "performance"}}
-<article><h2>服务性能与可观测性</h2><p>自进程启动以来统计。慢请求指处理时间达到 500 毫秒，错误统计 HTTP 5xx。</p><p>目录快照命中 {{.CacheHits}} / {{.CacheReads}} 次 · Prometheus 指标端点 <a href="/admin/metrics" target="_blank" rel="noopener">/admin/metrics ↗</a>（支持 <code>METRICS_TOKEN</code> Bearer 鉴权）</p><a href="/admin/performance">刷新数据</a></article>
+<article><h2>服务性能与可观测性</h2><p>自进程启动以来统计。慢请求指处理时间达到 500 毫秒，错误统计 HTTP 5xx。</p><p>目录快照命中 {{.CacheHits}} / {{.CacheReads}} 次 · Prometheus 指标端点 <a href="/admin/metrics" target="_blank" rel="noopener">/admin/metrics ↗</a>（在 <a href="/admin/config#cfg-ops">系统配置中心</a> 设置 <code>METRICS_TOKEN</code>）</p><a href="/admin/performance">刷新数据</a></article>
 <article><h2>状态码分布与延迟分位（P50 / P95 / P99）</h2>
 {{if .StatusDist}}<p>2xx: {{index .StatusDist "2xx"}} · 400: {{index .StatusDist "400"}} · 401: {{index .StatusDist "401"}} · 402: {{index .StatusDist "402"}} · 403: {{index .StatusDist "403"}} · 429: {{index .StatusDist "429"}} · 5xx: {{index .StatusDist "5xx"}}</p>{{end}}
 {{range .APIQuantiles}}<p><strong>{{.ID}}</strong> · {{.Calls}} 次（错误 {{.Errors}}）· P50 {{printf "%.2f" .P50}} ms · P95 {{printf "%.2f" .P95}} ms · P99 {{printf "%.2f" .P99}} ms</p>{{else}}<p>暂无接口调用样本。</p>{{end}}</article>

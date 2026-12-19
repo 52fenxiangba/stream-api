@@ -105,36 +105,58 @@ var (
 	rsaCache   = map[string]cachedRSA{}
 )
 
+func clearRSACache() {
+	rsaCacheMu.Lock()
+	clear(rsaCache)
+	rsaCacheMu.Unlock()
+}
+
 func loadRSAKey(envName string, pub bool) any {
 	p := env(envName)
 	if p == "" {
 		return nil
 	}
-	info, err := os.Stat(p)
-	if err != nil {
-		return nil
+	isInline := strings.Contains(p, "-----BEGIN ")
+	var cacheKey string
+	var mod int64
+	var sz int64
+	if isInline {
+		cacheKey = envName + "\x00inline\x00" + sha256Hex(p)
+		sz = int64(len(p))
+	} else {
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil
+		}
+		cacheKey = envName + "\x00" + p
+		mod = info.ModTime().UnixNano()
+		sz = info.Size()
 	}
-	cacheKey := envName + "\x00" + p
 	if pub {
 		cacheKey += "\x00pub"
 	}
-	mod := info.ModTime().UnixNano()
-	sz := info.Size()
 	rsaCacheMu.RLock()
 	c, ok := rsaCache[cacheKey]
 	rsaCacheMu.RUnlock()
 	if ok && c.modTime == mod && c.size == sz {
 		return c.key
 	}
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return nil
+	var b []byte
+	if isInline {
+		b = []byte(p)
+	} else {
+		var err error
+		b, err = os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
 	}
 	block, _ := pem.Decode(b)
 	if block == nil {
 		return nil
 	}
 	var parsed any
+	var err error
 	if pub {
 		parsed, err = x509.ParsePKIXPublicKey(block.Bytes)
 	} else {

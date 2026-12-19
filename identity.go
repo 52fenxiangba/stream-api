@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/smtp"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -282,6 +283,90 @@ func recoverPasswordWithContext(t *bolt.Tx, r *http.Request, via, addr, code, pa
 		return e
 	}
 	return saveUser(t, v)
+}
+
+func changePasswordAction(t *bolt.Tx, u User, r *http.Request) (string, error) {
+	oldPass := r.PostFormValue("old_pass")
+	newPass := r.PostFormValue("new_pass")
+	confirmPass := r.PostFormValue("confirm_pass")
+	if !passwordOKReq(u, r, oldPass) {
+		return "", fmt.Errorf("当前密码错误")
+	}
+	minLen := 10
+	if u.Admin {
+		minLen = 12
+	}
+	if len(newPass) < minLen || len(newPass) > 128 {
+		return "", fmt.Errorf("新密码长度须为 %d–128 字节", minLen)
+	}
+	if newPass != confirmPass {
+		return "", fmt.Errorf("两次输入的新密码不一致")
+	}
+	if newPass == oldPass {
+		return "", fmt.Errorf("新密码不能与当前密码相同")
+	}
+	updatedHash := false
+	if pre, ok := r.Context().Value(prehashedPassKey{}).(prehashedPass); ok && pre.pass == newPass {
+		u.Salt = pre.salt
+		u.Hash = pre.hash
+		updatedHash = true
+	}
+	if !updatedHash {
+		u.Salt = rand.Text()
+		u.Hash = hash(newPass, u.Salt)
+	}
+	u.Revision = rand.Text()
+	if e := event(t, "audit", "在线修改密码并刷新登录态 · "+u.Name); e != nil {
+		return "", e
+	}
+	if e := saveUser(t, u); e != nil {
+		return "", e
+	}
+	return u.Revision, nil
+}
+
+func resetAdminPasswordInDB(target *bolt.DB, pass string) error {
+	if len(pass) < 12 || len(pass) > 128 {
+		return fmt.Errorf("ADMIN_PASSWORD 长度须为 12–128 字节")
+	}
+	salt := rand.Text()
+	pwHash := hash(pass, salt)
+	return target.Update(func(t *bolt.Tx) error {
+		if _, err := t.CreateBucketIfNotExists([]byte("site")); err != nil {
+			return err
+		}
+		u := read[User](t, "user:admin")
+		if u.Name == "" {
+			u = User{Name: "admin", Key: rand.Text(), Admin: true}
+		}
+		u.Admin = true
+		u.Disabled = false
+		u.Salt = salt
+		u.Hash = pwHash
+		u.Revision = rand.Text()
+		if err := event(t, "audit", "命令行无损重置管理员密码"); err != nil {
+			return err
+		}
+		return saveUser(t, u)
+	})
+}
+
+func runResetAdminPassword() error {
+	pass := os.Getenv("ADMIN_PASSWORD")
+	_ = os.Unsetenv("ADMIN_PASSWORD")
+	if len(pass) < 12 || len(pass) > 128 {
+		return fmt.Errorf("请通过环境变量 ADMIN_PASSWORD 提供 12–128 字节的新密码")
+	}
+	target, err := bolt.Open("stream.db", 0600, &bolt.Options{Timeout: 3 * time.Second})
+	if err != nil {
+		return fmt.Errorf("打开 stream.db 失败（请先停止服务）: %w", err)
+	}
+	defer target.Close()
+	if err := resetAdminPasswordInDB(target, pass); err != nil {
+		return err
+	}
+	fmt.Println("管理员 admin 密码已无损重置，其他数据全部保留。请启动服务后使用新密码登录。")
+	return nil
 }
 
 var mailWindow int64

@@ -1,3 +1,9 @@
+# 溪流 API v5.1.0 验证记录
+
+- 新增 `v51_test.go`（`TestV51ChangePasswordAndCLIReset`、`TestV51RuntimeConfigAndInlinePEM`），验证普通会员与管理员在线改密校验（旧密码错、过短、两次不一致、与原密码相同）、`Revision` 刷新、CLI `--reset-admin-password` 无损重置、`/admin/config` 11 大配置组与 `UPSTREAM_*` 令牌热生效、支付宝内联 2048 位 RSA PEM 签名/验签、敏感项留空保留/显式清除/页面不回显明文及 `/admin/channels`、`/admin/settings`、`/member` 模板渲染。
+- 全量 `go test -count=1 ./...`（9.230s）、`go vet ./...`、`node --check` 全部通过。
+- 构建并校验 `dist/v5.1.0/stream-api-v5.1.0-linux-amd64.zip` 与 `dist/v5.1.0/stream-api-v5.1.0-full.zip`（纯 LF `install.sh`、ELF 头、正斜杠 ZIP 路径及 SHA-256 校验）。
+
 # 溪流 API v5.0.0 验证记录
 
 - 新增 `v5_test.go`（`TestV5MCPAndToolsJSON`、`TestV5PipelineAndMulti`、`TestV5ObservabilityAndWebhook`、`TestV5EnterpriseKeyAndAutoBilling`、`TestV5GoSDK`），全量覆盖原生 MCP（`initialize`/`notifications/initialized`/`ping`/`tools/list` 分页与密钥范围过滤/`tools/call`/CSRF 隔离）、`/tools.json`（OpenAI/Anthropic）、`/v1/pipe`（多步串联、点路径提取与公开保存编排）、`/v1/multi`（有界并发与局部失败隔离）、`X-Request-Id`/`X-RateLimit-*`/`X-Billing-Mode` 响应头、Prometheus `/admin/metrics`（管理员与 `METRICS_TOKEN`）、个人 Webhook HTTPS+HMAC 签名投递、一次性哈希密钥与分应用限额、HMAC 请求签名、`X-Use-Auto` 平滑计费回退以及 Go 官方 SDK（`sdk/stream.go`）全链路调用。

@@ -381,6 +381,9 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 	p.Me = current(t, r)
 	verificationPage(t, r, p)
 	if p.Me.Name != "" && p.Path == "/member" {
+		if r.URL.Query().Get("saved") == "pass" {
+			p.SavedNotice = "密码已更新，其他设备已下线。"
+		}
 		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
 		p.AutoBill = read[AutoBillConfig](t, "auto-bill:"+p.Me.Name)
 		p.Webhook = read[WebhookConfig](t, "webhook:"+p.Me.Name)
@@ -612,8 +615,11 @@ func action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch op {
-	case "resolve-refund", "resolve", "secrets", "delivery", "role", "bind", "certify", "authsettings":
+	case "resolve-refund", "resolve", "secrets", "delivery", "role", "bind", "certify", "authsettings", "runtime-config", "upstream-token":
 		r = withVerifiedPass(r, u, f("pass"))
+	case "passwd":
+		r = withVerifiedPass(r, u, f("old_pass"))
+		r = withPrehashedPass(r, f("new_pass"))
 	}
 	if u.Admin && op == "resolve-refund" {
 		if err := db.Update(func(t *bolt.Tx) error { return resolveRefund(t, r) }); err != nil {
@@ -717,6 +723,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	var codes []string
 	var newKeyToken string
+	var newPassRev string
 	e := db.Update(func(t *bolt.Tx) error {
 		u = current(t, r)
 		invalid := fmt.Errorf("无权限或参数错误")
@@ -802,6 +809,17 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return invalid
 			}
 			return delPipelineAction(t, r)
+		case "passwd":
+			rev, err := changePasswordAction(t, u, r)
+			if err != nil {
+				return err
+			}
+			newPassRev = rev
+			return nil
+		case "runtime-config":
+			return saveRuntimeConfigAction(t, u, r)
+		case "upstream-token":
+			return saveUpstreamTokenAction(t, u, r)
 		case "vip":
 			return buy(t, u, r)
 		case "redeem":
@@ -864,6 +882,31 @@ func action(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "meter" {
 		goTo("/admin/revenue?id=" + url.QueryEscape(f("id")))
+		return
+	}
+	if op == "passwd" && newPassRev != "" {
+		sid := issueWithDevice("session:"+u.Name+":"+newPassRev, 43200, Device{ID: rand.Text(), Agent: deviceLabel(r), Since: stamp()})
+		if sid != "" {
+			lookup(cookie(r), true)
+			http.SetCookie(w, &http.Cookie{Name: "stream", Value: sid, Path: "/", Secure: strings.HasPrefix(base, "https://"), HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 43200})
+		}
+		if f("origin") == "admin" && u.Staff() {
+			goTo("/admin/settings?saved=pass")
+		} else {
+			goTo("/member?saved=pass")
+		}
+		return
+	}
+	if op == "runtime-config" {
+		if f("origin") == "channels" {
+			goTo("/admin/channels?saved=config")
+		} else {
+			goTo("/admin/config?saved=config#" + url.PathEscape("cfg-"+f("group")))
+		}
+		return
+	}
+	if op == "upstream-token" {
+		goTo("/admin/config?saved=config#cfg-sources")
 		return
 	}
 	if op == "webhook-save" || op == "webhook-test" {

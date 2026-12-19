@@ -217,6 +217,9 @@ func pollPending(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
+		if env("AUTO_RECONCILE") != "1" {
+			continue
+		}
 		var pending []Order
 		cutoff := time.Now().In(zone).Add(-24 * time.Hour).Format(time.DateTime)
 		if e := db.View(func(t *bolt.Tx) error {

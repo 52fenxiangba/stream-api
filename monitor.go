@@ -152,8 +152,12 @@ func sendAlerts(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case v := <-alerts:
+			target := hookURL()
+			if target == "" {
+				continue
+			}
 			b, _ := json.Marshal(v)
-			res, e := client.Post(hookURL(), "application/json", bytes.NewReader(b))
+			res, e := client.Post(target, "application/json", bytes.NewReader(b))
 			if e != nil {
 				log.Print("通知发送失败")
 				continue
@@ -190,12 +194,16 @@ var redisMu sync.Mutex
 var pauseUntil time.Time
 
 func connectCache() {
+	redisMu.Lock()
+	defer redisMu.Unlock()
 	if env("REDIS_URL") == "" {
+		shared = nil
 		return
 	}
 	opts, e := redis.ParseURL(env("REDIS_URL"))
 	if e != nil {
 		log.Print("Redis 配置无效，使用本地缓存")
+		shared = nil
 		return
 	}
 	opts.DialTimeout = 400 * time.Millisecond
@@ -204,23 +212,42 @@ func connectCache() {
 	opts.MaxRetries = -1
 	opts.ContextTimeoutEnabled = true
 	shared = redis.NewClient(opts)
+	pauseUntil = time.Time{}
+}
+func reconnectCache() {
+	redisMu.Lock()
+	old := shared
+	shared = nil
+	pauseUntil = time.Time{}
+	redisMu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+	connectCache()
 }
 func cacheKey(key string) string {
 	return fmt.Sprintf("stream:v12:%x", sha256.Sum256([]byte(base+"\x00"+key)))
 }
-func useRedis() bool {
+func currentRedisClient() *redis.Client {
 	redisMu.Lock()
 	defer redisMu.Unlock()
-	return shared != nil && time.Now().After(pauseUntil)
+	if shared == nil || !time.Now().After(pauseUntil) {
+		return nil
+	}
+	return shared
+}
+func useRedis() bool {
+	return currentRedisClient() != nil
 }
 func backoff() { redisMu.Lock(); pauseUntil = time.Now().Add(15 * time.Second); redisMu.Unlock() }
 func redisRead(key string) (result, bool) {
-	if !useRedis() {
+	rc := currentRedisClient()
+	if rc == nil {
 		return result{}, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	raw, e := shared.Get(ctx, cacheKey(key)).Bytes()
+	raw, e := rc.Get(ctx, cacheKey(key)).Bytes()
 	if e != nil {
 		if e != redis.Nil {
 			backoff()
@@ -236,7 +263,8 @@ func redisRead(key string) (result, bool) {
 	return x, true
 }
 func redisWrite(key string, x result) {
-	if !useRedis() {
+	rc := currentRedisClient()
+	if rc == nil {
 		return
 	}
 	raw, e := json.Marshal(x)
@@ -245,7 +273,7 @@ func redisWrite(key string, x result) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	if e = shared.Set(ctx, cacheKey(key), raw, time.Until(x.Expires)).Err(); e != nil {
+	if e = rc.Set(ctx, cacheKey(key), raw, time.Until(x.Expires)).Err(); e != nil {
 		backoff()
 	}
 }
