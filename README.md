@@ -1,4 +1,4 @@
-# 溪流 API v5.1.0
+# 溪流 API v5.1.1
 
 Go 1.27.4，内嵌 HTML 模板、CSS、SVG 与原生浏览器脚本。业务逻辑和支付均用 Go 编写。单进程 bbolt 数据库，无需 Node 或 MySQL。适合小型站点，暂不支持多实例共用数据库。
 
@@ -64,6 +64,7 @@ curl -H 'X-API-Key: YOUR_KEY' 'http://127.0.0.1:8080/v1/batch?q=3'
 - v0.3.0 增加外部数据、瀑布流、分类搜索、深色模式、限流、SEO 和交易测试。保留旧版本用于回滚。
 - v0.4.0 至 v0.8.0 新增工具、图片处理、运营与财务功能。
 - v1.0.0 提供运营、支付与卡密功能。
+- v5.1.1 线上巡检修复与视觉优化：将分类按钮 `data-icon` 重命名为 `data-glyph` 修复 Go `html/template` URL 转义显示 `%e2%8c%98` 的问题；为顶部 `.brand img` 增加失败自动回退默认 SVG 并在 `validLogoURL` 拒绝纯根地址；CSP 放行 `static.cloudflareinsights.com` 消除控制台报错；`/ranking` 接口调用榜限制前 30 项消除 3 万像素留白；`/status` 默认展示前 36 项并新增状态快捷筛选与“展开全部”按钮；修复 `/plans` 粘性表头颜色割裂、移动端快捷入口换行及 Hero 链接胶囊对比度。
 - v5.1.0 在线改密与全量后台系统配置中心：会员中心（`/member`）与后台（`/admin/settings`）支持在线修改密码并自动刷新当前会话、强制其他设备下线；新增命令行无损重置参数 `./stream-api --reset-admin-password`（仅更新管理员密码，保留全部数据）；新增 `/admin/config` 全量系统配置中心与 `/admin/channels` 内联凭据配置，支持易支付/支付宝/微信（支持直接粘贴 PEM 原文或路径）、订单退款开关、AI 模型、SMTP/阿里云/腾讯云短信、上游白名单与 `UPSTREAM_*` 令牌、百度/IndexNow 推送、`METRICS_TOKEN`/告警/Redis（热重连）/自动备份/代理信任/升级参数全部后台可视化修改并即时热生效（敏感项不回显、留空保持、支持显式清空）。
 - v5.0.0 新一代 AI 与企业级网关升级：新增原生 Streamable HTTP MCP Server（`POST /mcp`）与 OpenAI/Anthropic Function Calling 导出（`GET /tools.json`）；新增零代码多步编排（`POST/GET /v1/pipe`）与有界并发批量聚合（`POST /v1/multi`）及后台 `/admin/pipelines`；新增 `X-Request-Id`、`X-RateLimit-*`、`X-Billing-Mode` 网关响应头、P50/P95/P99 分位延迟与状态分布、Prometheus `GET /admin/metrics`（支持管理员会话或 `METRICS_TOKEN` Bearer 鉴权）及个人 HTTPS+HMAC-SHA256 Webhook 通知；新增一次性哈希密钥（`keyhash:`）、分应用分钟/日/消费限额、HMAC 请求防篡改签名（`X-Timestamp`+`X-Signature`）与 `X-Use-Auto` 自动计费回退；上线新一代在线调试器（6 语言实时代码同步 + 原生折叠 JSON 树/JSONPath 复制 + 响应 Diff）与零依赖 Go 官方 SDK（`/sdk/stream.go`）。
 - v4.3.0 抗压与架构升级：`trackPage` 异步内存聚合与优雅停机刷盘；付费接口并发内存预占防 TOCTOU 上游放大；`/v1/` 会话 Cookie 跨站防刷；自动清理过期 `quota:ip:*` 与 90 天历史临时键；消除首页、会员中心与控制台 N+1 查询；`/admin/apis` 服务端筛选分页；全站动态响应 Gzip 压缩；统一出站 `publicDial` 与 `r.Context()` 透传；超时未支付订单禁发过期赠金；新增 `/captcha/new` 局部刷新、调试器 `Balance`/自定义密钥支持与 GitHub Actions `-race` CI。

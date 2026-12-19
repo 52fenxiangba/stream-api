@@ -46,7 +46,7 @@ func validLogoURL(raw string) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Path != "" && u.Path != "/"
 }
 
 func cardID(s string) string { return fmt.Sprintf("voucher:%x", sha256.Sum256([]byte(s))) }

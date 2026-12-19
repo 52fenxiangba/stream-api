@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "5.1.0"
+const releaseVersion = "5.1.1"
 
 type Perks struct {
 	Name                      string
@@ -226,6 +226,13 @@ func growthPage(t *bolt.Tx, r *http.Request, p *Page) {
 		}
 		p.Stars = p.Stars[:min(10, len(p.Stars))]
 		p.Ratings = p.Ratings[:min(10, len(p.Ratings))]
+		var ranked []API
+		for _, a := range p.Items {
+			if !a.NoIndex {
+				ranked = append(ranked, a)
+			}
+		}
+		p.Items = ranked[:min(30, len(ranked))]
 	}
 }
 func logCSV(w http.ResponseWriter, lines []string) {

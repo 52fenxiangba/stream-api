@@ -555,17 +555,39 @@ if(topicQuery){
 
 const serviceFilter=document.querySelector('#service-filter')
 if(serviceFilter){
- const services=document.querySelectorAll('[data-service]')
- serviceFilter.oninput=()=>{
+ const services=[...document.querySelectorAll('[data-service]')]
+ const moreBtn=document.querySelector('#service-more')
+ const tabs=[...document.querySelectorAll('.status-tabs button[data-status-filter]')]
+ let activeState='',expanded=false
+ const applyServiceFilter=()=>{
   const q=serviceFilter.value.trim().toLowerCase()
-  let total=0
+  const matched=[]
   for(const row of services){
-   row.hidden=!(row.dataset.service+' '+row.textContent).toLowerCase().includes(q)
-   if(!row.hidden)total++
+   const st=row.dataset.health||''
+   const stateOK=!activeState||(activeState==='故障'?st!=='正常'&&st!=='暂无样本':st===activeState)
+   const textOK=!q||(row.dataset.service+' '+row.textContent).toLowerCase().includes(q)
+   if(stateOK&&textOK)matched.push(row)
+   row.hidden=true
   }
-  document.querySelector('#service-count').textContent='共 '+total+' 个接口'
+  const showAll=expanded||!!q||!!activeState
+  const limit=showAll?matched.length:36
+  for(let i=0;i<Math.min(limit,matched.length);i++)matched[i].hidden=false
+  const hiddenCount=matched.length-Math.min(limit,matched.length)
+  if(moreBtn){
+   moreBtn.hidden=hiddenCount<=0
+   moreBtn.textContent='展开全部接口（剩余 '+hiddenCount+' 项）'
+  }
+  document.querySelector('#service-count').textContent=hiddenCount>0?'共 '+matched.length+' 个接口（默认展示前 36 项）':'共 '+matched.length+' 个接口'
  }
- serviceFilter.oninput()
+ serviceFilter.oninput=()=>{expanded=false;applyServiceFilter()}
+ if(moreBtn)moreBtn.onclick=()=>{expanded=true;applyServiceFilter()}
+ for(const tab of tabs)tab.onclick=()=>{
+  activeState=tab.dataset.statusFilter||''
+  for(const b of tabs)b.setAttribute('aria-pressed',String(b===tab))
+  expanded=false
+  applyServiceFilter()
+ }
+ applyServiceFilter()
 }
 
 const pulsePanel=document.querySelector('#pulse')
@@ -729,3 +751,13 @@ function showMemberAnchor(){
 }
 addEventListener('hashchange',showMemberAnchor)
 showMemberAnchor()
+const brandImg=document.querySelector('.brand img')
+if(brandImg){
+ const useFallback=()=>{
+  brandImg.hidden=true
+  const fb=brandImg.parentElement?.querySelector('.brand-fallback')
+  if(fb)fb.hidden=false
+ }
+ brandImg.addEventListener('error',useFallback,{once:true})
+ if(brandImg.complete&&brandImg.naturalWidth===0)useFallback()
+}

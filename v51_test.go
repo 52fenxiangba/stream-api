@@ -233,3 +233,56 @@ func TestV51RuntimeConfigAndInlinePEM(t *testing.T) {
 		t.Fatalf("config page leaked secrets or failed: code=%d", w.Code)
 	}
 }
+
+func TestV511SiteInspectionFixes(t *testing.T) {
+	setup(t)
+	h := routes()
+
+	// 1. 首页分类图标不得出现 URL 编码串 %e2%8c%98，且使用 data-glyph="⌘"
+	wHome := httptest.NewRecorder()
+	h.ServeHTTP(wHome, httptest.NewRequest("GET", "/", nil))
+	homeBody := wHome.Body.String()
+	if wHome.Code != 200 || strings.Contains(homeBody, "%e2%8c%98") || !strings.Contains(homeBody, `data-glyph="⌘"`) {
+		t.Fatalf("homepage glyph icon fix failed: code=%d", wHome.Code)
+	}
+	if csp := wHome.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "https://static.cloudflareinsights.com") || !strings.Contains(csp, "https://cloudflareinsights.com") {
+		t.Fatalf("CSP missing cloudflareinsights allowlist: %q", csp)
+	}
+
+	// 2. validLogoURL 拒绝纯根地址，接受空值或带路径的图片地址
+	if validLogoURL("https://api.52fxb.com/") || validLogoURL("https://api.52fxb.com") {
+		t.Fatal("validLogoURL should reject bare root URL")
+	}
+	if !validLogoURL("") || !validLogoURL("https://api.52fxb.com/logo.png") {
+		t.Fatal("validLogoURL should accept empty or concrete image path")
+	}
+
+	// 3. /ranking 接口调用榜最多渲染 30 条 <li>
+	wRank := httptest.NewRecorder()
+	h.ServeHTTP(wRank, httptest.NewRequest("GET", "/ranking", nil))
+	rankBody := wRank.Body.String()
+	_, afterCallRank, ok := strings.Cut(rankBody, "<h2>接口调用榜</h2>")
+	if !ok {
+		t.Fatal("ranking missing 接口调用榜")
+	}
+	callList, _, _ := strings.Cut(afterCallRank, "</ol>")
+	if got := strings.Count(callList, "<li>"); got > 30 || got == 0 {
+		t.Fatalf("expected 1..30 items in 接口调用榜, got %d", got)
+	}
+
+	// 4. /status 含 status-picker、status-tabs 与 service-more；/docs/json 含新标签文案
+	wStatus := httptest.NewRecorder()
+	h.ServeHTTP(wStatus, httptest.NewRequest("GET", "/status", nil))
+	for _, marker := range []string{`class="status-picker"`, `class="status-tabs"`, `id="service-more"`} {
+		if !strings.Contains(wStatus.Body.String(), marker) {
+			t.Fatalf("/status missing %s", marker)
+		}
+	}
+	wDoc := httptest.NewRecorder()
+	h.ServeHTTP(wDoc, httptest.NewRequest("GET", "/docs/json", nil))
+	for _, marker := range []string{"响应预览", "结构树 (JSONPath)"} {
+		if !strings.Contains(wDoc.Body.String(), marker) {
+			t.Fatalf("/docs/json missing %s", marker)
+		}
+	}
+}

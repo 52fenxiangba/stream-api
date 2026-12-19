@@ -1,3 +1,8 @@
+# 溪流 API v5.1.1 验证记录
+
+- 基于线上站点 `https://api.52fxb.com/` 桌面与移动端实测巡检结果，修复分类图标 URL 转义（`data-glyph`）、顶部 Logo 裂图兜底与 `validLogoURL` 校验、Cloudflare Insights CSP 报错、`/ranking` 超长留白（Top 30）、`/status` 默认前 36 项 + 状态筛选与展开按钮、`/plans` 粘性表头背景割裂、Hero 链接胶囊底衬、移动端快捷入口自动换行及调试器视图文案统一。
+- 新增 `TestV511SiteInspectionFixes`，全量 `go test -count=1 ./...`、`go vet ./...`、`node --check` 全部通过；构建并校验 `dist/v5.1.1/` 双平台与全量 ZIP。
+
 # 溪流 API v5.1.0 验证记录
 
 - 新增 `v51_test.go`（`TestV51ChangePasswordAndCLIReset`、`TestV51RuntimeConfigAndInlinePEM`），验证普通会员与管理员在线改密校验（旧密码错、过短、两次不一致、与原密码相同）、`Revision` 刷新、CLI `--reset-admin-password` 无损重置、`/admin/config` 11 大配置组与 `UPSTREAM_*` 令牌热生效、支付宝内联 2048 位 RSA PEM 签名/验签、敏感项留空保留/显式清除/页面不回显明文及 `/admin/channels`、`/admin/settings`、`/member` 模板渲染。
