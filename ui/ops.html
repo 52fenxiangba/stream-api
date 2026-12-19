@@ -1,5 +1,15 @@
 {{define "ops"}}
 {{if eq .Tab "health"}}
+{{if .Me.Admin}}{{with .SystemHealth}}
+<article><h2>系统健康 · {{.Score}} / 100</h2>
+<p>数据库文件 {{.DBSize}} · 可复用空间 {{.DBFree}} · 读事务 {{.Readers}} · Webhook 排队 {{.Queue}} / 500</p>
+<p>最近验证通过的快照 · {{or .LastVerified "暂无记录"}}　<a href="/admin/backup">创建并校验快照</a></p>
+{{range .Advice}}<p>{{.}}</p>{{else}}<p>当前检查未发现异常。</p>{{end}}
+<details><summary>评分依据</summary><p>文件信息读取失败扣 20 分，自动快照故障扣 30 分或近两天无校验记录扣 20 分，队列达到 80% 扣 20 分。至少 10 个样本时，含 5xx 的请求占比达到 5% 扣 30 分。</p></details></article>
+<article><h2>调用链追踪</h2><p>内存保留最近 500 次请求，重启清空。最多显示 30 条，异常包括子步骤失败。</p>
+<form method="get" action="/admin/health"><label>请求 ID<input name="trace" value="{{.TraceQuery}}" placeholder="req_…" maxlength="32"></label><label><input type="checkbox" name="failed" value="1" {{if .FailedOnly}}checked{{end}}>仅看异常</label><button>查询调用链</button> <a href="/admin/health">清除筛选</a></form>
+{{range .Traces}}<details><summary>{{if .Failed}}异常 · {{end}}{{.Kind}} · HTTP {{.Status}} · {{.ID}}</summary><p>{{.At}} · 总耗时 {{.Micros}} μs</p>{{range .Steps}}<p>{{.API}} · {{.Status}} · {{.Micros}} μs</p>{{else}}<p>没有执行步骤记录。</p>{{end}}</details>{{else}}<p>暂无匹配记录。</p>{{end}}</article>
+{{end}}{{end}}
 <article><h2>近 7 日巡检可用率</h2><p>全部所选接口成功次数占比，破折号表示暂无样本。</p><div class="week">{{range .Checks}}<div title="{{.OK}} / {{.Total}}">{{if .Total}}{{.Percent}}%{{else}}—{{end}}<i><b style="height:{{.Percent}}%"></b></i>{{.Date}}</div>{{end}}</div></article>
 {{if .Me.Admin}}<article><h2>主动巡检 · 已选 {{len .Probes}} 项</h2><p>每轮间隔 5 分钟，直接执行文档样例，可能消耗上游额度。最多选择 100 项，每轮按目录顺序巡检 10 项，检查完最后一批后从头开始。全部取消即关闭。保存后下一轮生效。</p><form action="/action" method="post"><label><input type="checkbox" value="1" name="autoPause" {{if .AutoPause}}checked{{end}}> 自动保护所选接口</label><p>连续三次 5xx 暂停用户调用，巡检成功后恢复。取消勾选并保存可立即解除。</p><label class="wide">筛选巡检接口<input type="search" id="probe-filter" placeholder="分类、接口名或 ID"></label><div class="wide"><button type="button" id="probe-add">选中匹配项</button> <button type="button" id="probe-remove">取消匹配项</button> <small id="probe-count" role="status"></small></div><div class="probe-list wide">{{range .Items}}<label><input type="checkbox" name="probe" value="{{.ID}}" {{if selected $.Probes .ID}}checked{{end}}>{{.Group}} · {{.Name}} / {{.ID}}</label>{{end}}</div>{{template "captcha" .}}<button name="op" value="probes">保存巡检范围</button></form></article>{{end}}
 {{else if eq .Tab "seo"}}

@@ -229,6 +229,8 @@ func settlementFailure(w http.ResponseWriter, reqID, kind string, err error) {
 
 func pipeCall(w http.ResponseWriter, r *http.Request) {
 	reqID := newRequestID()
+	w, trace, finish := startTrace(w, reqID, "pipe")
+	defer finish()
 	var req struct {
 		Name  string     `json:"name"`
 		Q     string     `json:"q"`
@@ -440,6 +442,9 @@ func pipeCall(w http.ResponseWriter, r *http.Request) {
 		finalData = data
 	}
 
+	for i, tr := range traces {
+		trace.step(tr.ID, tr.Code, elapsedList[i])
+	}
 	if err := db.Batch(func(t *bolt.Tx) error {
 		for i, tr := range traces {
 			settleMode := resolvedModes[i]
@@ -472,6 +477,8 @@ func pipeCall(w http.ResponseWriter, r *http.Request) {
 
 func multiCall(w http.ResponseWriter, r *http.Request) {
 	reqID := newRequestID()
+	w, trace, finish := startTrace(w, reqID, "multi")
+	defer finish()
 	body, err := io.ReadAll(io.LimitReader(r.Body, (256<<10)+1))
 	if err != nil || len(body) > 256<<10 {
 		writeGatewayHeaders(w, reqID, RateLimitInfo{}, "")
@@ -664,7 +671,8 @@ func multiCall(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 
 	okCount := 0
-	for _, res := range results {
+	for i, res := range results {
+		trace.step(res.ID, res.Code, elapsedList[i])
 		if res.Code == 200 {
 			okCount++
 		}

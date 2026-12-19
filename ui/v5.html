@@ -13,6 +13,9 @@
 {{if .Webhook.Secret}}<p>签名密钥（HMAC-SHA256）<code>{{.Webhook.Secret}}</code></p><label><input type="checkbox" name="rotate" value="1"> 轮换签名密钥</label>{{end}}
 {{template "captcha" .}}<button name="op" value="webhook-save">保存 Webhook 设置</button></form>
 {{if and .Webhook.Enabled .Webhook.URL}}<form method="post" action="/action">{{template "captcha" .}}<button name="op" value="webhook-test">发送测试事件</button></form>{{end}}
+{{if .FailedHooks}}<details><summary>投递失败 · {{len .FailedHooks}} 条可复核</summary><p>最多保留最近 20 条。重发沿用原投递 ID，请先确认接收端未处理该事件。</p>
+{{range .FailedHooks}}<p>{{.Created}} · {{.Event}} · {{.ID}}</p>{{end}}
+<form method="post" action="/action"><label>选择事件<select name="delivery">{{range .FailedHooks}}<option value="{{.ID}}">{{.Event}} · {{.Created}} · {{.ID}}</option>{{end}}</select></label>{{template "captcha" .}}<button name="op" value="webhook-retry">重新投递</button></form></details>{{end}}
 <details><summary>最近投递记录（最多 20 条）</summary>{{range .WebhookLogs}}<p>{{.}}</p>{{else}}<p>暂无投递记录</p>{{end}}</details>
 </article>
 {{end}}

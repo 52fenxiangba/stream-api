@@ -72,6 +72,7 @@ type Page struct {
 	AutoBill                      AutoBillConfig
 	Webhook                       WebhookConfig
 	WebhookLogs                   []string
+	FailedHooks                   []WebhookJob
 	Pipelines                     []Pipeline
 	PipeAPIs                      []API
 	Title, Desc, Base, Path       string
@@ -223,6 +224,9 @@ func main() {
 		log.Fatal(e)
 	}
 	if e = db.View(loadDelivery); e != nil {
+		log.Fatal(e)
+	}
+	if e = db.Update(versionHistory); e != nil {
 		log.Fatal(e)
 	}
 	if e = db.Update(initAdmin); e != nil {

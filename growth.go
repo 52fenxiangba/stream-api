@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const releaseVersion = "5.2.0-beta.2"
+const releaseVersion = "5.2.0"
 
 type Perks struct {
 	Name                      string
@@ -88,6 +88,7 @@ func (a Post) State() string {
 }
 func (a Post) Visible() bool       { return a.Live && a.PublishAt <= strings.Replace(stamp(), " ", "T", 1) }
 func (a Post) DisplayDate() string { return max(a.Updated, strings.Replace(a.PublishAt, "T", " ", 1)) }
+
 type publishedCacheEntry struct {
 	owner    *bolt.DB
 	revision int

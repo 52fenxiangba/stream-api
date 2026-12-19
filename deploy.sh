@@ -77,7 +77,7 @@ fi
 replace "$src" "$app/stream-api" 0750 root
 systemctl start "$unit"
 for i in {1..15}; do
-  if health; then echo "服务检查通过，保留备份 $snap"; exit 0; fi
+  if health 2>/dev/null; then echo "服务检查通过，保留备份 $snap"; exit 0; fi
   sleep 1
 done
 fail "启动检查失败，请查看 journalctl -u $unit -n 80，备份位于 $snap"

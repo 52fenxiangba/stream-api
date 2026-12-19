@@ -267,6 +267,7 @@ type WebhookConfig struct {
 }
 
 type WebhookJob struct {
+	Endpoint                          string
 	ID, User, Event, Message, Created string
 	Attempts                          int
 	Next                              int64
@@ -346,17 +347,24 @@ func enqueueWebhookForMail(t *bolt.Tx, user, line string) error {
 }
 
 func enqueueWebhookJob(t *bolt.Tx, user, ev, msg string) error {
+	job := WebhookJob{ID: uuid(), User: user, Event: ev, Message: msg, Created: stamp(), Endpoint: hookTarget(read[WebhookConfig](t, "webhook:"+user).URL)}
+	return queueDelivery(t, job, false)
+}
+func hookTarget(url string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(url))) }
+func queueDelivery(t *bolt.Tx, job WebhookJob, retry bool) error {
 	// 限制排队上限，避免慢端点堆积撑爆数据库
 	count := 0
 	c := t.Bucket([]byte("site")).Cursor()
 	for k, _ := c.Seek([]byte("whjob:")); strings.HasPrefix(string(k), "whjob:"); k, _ = c.Next() {
 		count++
 		if count >= 500 {
+			if retry {
+				return fmt.Errorf("队列已满，请稍后重试")
+			}
 			return nil
 		}
 	}
-	id := uuid()
-	job := WebhookJob{ID: id, User: user, Event: ev, Message: msg, Created: stamp()}
+	id := job.ID
 	if err := put(t, "whjob:"+id, job); err != nil {
 		return err
 	}
@@ -463,7 +471,7 @@ func flushWebhooks(c *http.Client) error {
 		if err := db.View(func(t *bolt.Tx) error {
 			u := read[User](t, "user:"+job.User)
 			cfg = read[WebhookConfig](t, "webhook:"+job.User)
-			active = !u.Disabled && cfg.Enabled && cfg.URL != ""
+			active = u.Name == job.User && !u.Disabled && cfg.Subscribes(job.Event) && (job.Endpoint == "" || job.Endpoint == hookTarget(cfg.URL))
 			return nil
 		}); err != nil {
 			return err
@@ -494,6 +502,10 @@ func flushWebhooks(c *http.Client) error {
 				job.Next = time.Now().Unix() + backoff
 				job.Attempts++
 				return put(t, k, job)
+			}
+			job.Endpoint = hookTarget(cfg.URL)
+			if e := rememberFailure(t, job); e != nil {
+				return e
 			}
 			if e := recordWebhookLog(t, job.User, fmt.Sprintf("%s · 投递失败（已重试 3 次）· %s", job.Event, cleanLine(sendErr.Error(), 64))); e != nil {
 				return e

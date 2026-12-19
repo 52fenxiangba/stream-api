@@ -233,6 +233,7 @@ func cookie(r *http.Request) string {
 	}
 	return c.Value
 }
+
 type hashedKeyRef struct {
 	User string
 	ID   string
@@ -387,6 +388,7 @@ func populate(t *bolt.Tx, r *http.Request, p *Page) {
 		p.Wallet = read[[]string](t, "wallet:"+p.Me.Name)
 		p.AutoBill = read[AutoBillConfig](t, "auto-bill:"+p.Me.Name)
 		p.Webhook = read[WebhookConfig](t, "webhook:"+p.Me.Name)
+		p.FailedHooks = read[[]WebhookJob](t, "whfailed:"+p.Me.Name)
 		p.WebhookLogs = read[[]string](t, "webhook-log:"+p.Me.Name)
 		memberSummary(t, p)
 		if tok := r.URL.Query().Get("newkey"); tok != "" {
@@ -797,6 +799,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return autoBillAction(t, u, r)
 		case "webhook-save":
 			return webhookSaveAction(t, u, r)
+		case "webhook-retry":
+			return retryWebhook(t, u, f("delivery"))
 		case "webhook-test":
 			return webhookTestAction(t, u)
 		case "save-pipeline":
@@ -909,7 +913,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		goTo("/admin/config?saved=config#cfg-sources")
 		return
 	}
-	if op == "webhook-save" || op == "webhook-test" {
+	if op == "webhook-save" || op == "webhook-test" || op == "webhook-retry" {
 		goTo("/member#webhooks")
 		return
 	}

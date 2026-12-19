@@ -313,6 +313,8 @@ var errQuota = fmt.Errorf("调用额度已用尽")
 func call(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	reqID := newRequestID()
+	w, trace, finish := startTrace(w, reqID, "API")
+	defer finish()
 	id := r.PathValue("id")
 	var a API
 	var user User
@@ -421,6 +423,7 @@ func call(w http.ResponseWriter, r *http.Request) {
 		data, status = input(a, r)
 	}
 	elapsed := time.Since(start).Microseconds()
+	trace.step(a.ID, status, elapsed)
 
 	if e := db.Batch(func(t *bolt.Tx) error {
 		if status == 200 {

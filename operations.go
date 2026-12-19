@@ -26,6 +26,7 @@ type CheckDay struct {
 	OK, Total, Percent int
 }
 type Ops struct {
+	SystemHealth
 	SEOMatches, SEOPage, SEOPages   int
 	SEOFilter                       string
 	Probes                          []string
@@ -38,6 +39,11 @@ type Ops struct {
 func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 	switch p.Tab {
 	case "health":
+		if p.Me.Admin {
+			p.TraceQuery = strings.TrimSpace(q.Get("trace"))
+			p.FailedOnly = q.Get("failed") == "1"
+			p.assess(t)
+		}
 		p.AutoPause = read[bool](t, "autoPause")
 		p.Probes = read[[]string](t, "probes")
 		for _, a := range definitions(t) {
@@ -122,6 +128,7 @@ func opsPage(t *bolt.Tx, p *Page, q url.Values) {
 		}
 		p.Items = p.Items[p.Prev*size : min(p.SEOPage*size, len(p.Items))]
 	case "backup":
+		p.SystemHealth.Versions = read[[]string](t, "version-history")
 		p.Automatic = env("AUTO_BACKUP") == "1"
 		p.BackupAt = read[string](t, "backupAt")
 		p.VersionAction = read[string](t, "versionAction")
@@ -369,7 +376,7 @@ func makeSnapshot(dir string, daily, verify bool) error {
 	if e != nil {
 		return e
 	}
-	if daily {
+	if daily || !verify {
 		if _, err := verifySnapshotFile(f.Name(), filepath.Base(name)); err != nil {
 			return err
 		}
@@ -399,6 +406,9 @@ func makeSnapshot(dir string, daily, verify bool) error {
 	}
 	return db.Update(func(t *bolt.Tx) error {
 		at := stamp() + " · " + filepath.Base(name)
+		if err := put(t, "verified-snapshot", at); err != nil {
+			return err
+		}
 		if daily {
 			if err := put(t, "daily-checked", at); err != nil {
 				return err

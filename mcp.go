@@ -126,6 +126,8 @@ func mcpMethodHint(w http.ResponseWriter, r *http.Request) {
 
 func mcpHandler(w http.ResponseWriter, r *http.Request) {
 	reqID := newRequestID()
+	w, trace, finish := startTrace(w, reqID, "MCP")
+	defer finish()
 	w.Header().Set("X-Request-Id", reqID)
 	body, err := io.ReadAll(io.LimitReader(r.Body, (128<<10)+1))
 	if err != nil || len(body) > 128<<10 {
@@ -341,6 +343,7 @@ func mcpHandler(w http.ResponseWriter, r *http.Request) {
 			data, status = executeTextAPI(r.Context(), a, qVal, r)
 		}
 		elapsed := time.Since(start).Microseconds()
+		trace.step(a.ID, status, elapsed)
 		if err := db.Batch(func(t *bolt.Tx) error {
 			if status == 200 {
 				settleMode := resolvedMode
