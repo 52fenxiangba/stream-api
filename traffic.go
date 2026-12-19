@@ -65,6 +65,7 @@ func trafficOn(t *bolt.Tx, d time.Time) trafficDay {
 	return v
 }
 func trafficDate() time.Time { d, _ := time.Parse(time.DateOnly, today()); return d }
+
 type trafficDelta struct {
 	day      time.Time
 	spider   map[string]SpiderDay
@@ -80,6 +81,8 @@ var (
 	trafficAsync atomic.Bool
 	trafficMu    sync.Mutex
 	trafficBuf   = map[string]*trafficDelta{}
+	flushMu      sync.Mutex
+	trafficRetry map[string]*trafficDelta
 )
 
 func recordDelta(delta *trafficDelta, p Page, bot, ref string) {
@@ -165,30 +168,53 @@ func applyTrafficDelta(t *bolt.Tx, delta *trafficDelta) error {
 	return put(t, trafficKey(delta.day), v)
 }
 func flushTraffic() error {
+	// Keep a failed snapshot separate from incoming hits until it commits.
+	flushMu.Lock()
+	defer flushMu.Unlock()
+	if len(trafficRetry) != 0 {
+		if err := commitTraffic(); err != nil {
+			return err
+		}
+	}
 	trafficMu.Lock()
 	if len(trafficBuf) == 0 {
 		trafficMu.Unlock()
 		return nil
 	}
-	pending := trafficBuf
+	trafficRetry = trafficBuf
 	trafficBuf = map[string]*trafficDelta{}
 	trafficMu.Unlock()
-	return db.Update(func(t *bolt.Tx) error {
-		for _, delta := range pending {
+	return commitTraffic()
+}
+
+func commitTraffic() error {
+	cutoff := trafficDate().AddDate(0, 0, -13)
+	err := db.Update(func(t *bolt.Tx) error {
+		for _, delta := range trafficRetry {
+			// A stale day must never replace a newer day in the 14-slot ring.
+			if delta.day.Before(cutoff) {
+				continue
+			}
 			if err := applyTrafficDelta(t, delta); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	if err == nil {
+		trafficRetry = nil
+	}
+	return err
 }
 func trafficLoop(ctx context.Context) {
 	trafficAsync.Store(true)
 	defer func() {
+		trafficMu.Lock()
+		trafficAsync.Store(false)
+		trafficMu.Unlock()
 		if err := flushTraffic(); err != nil {
 			log.Print(err)
 		}
-		trafficAsync.Store(false)
 	}()
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -216,9 +242,9 @@ func trackPage(r *http.Request, p Page) {
 		}
 	}
 	d := trafficDate()
+	trafficMu.Lock()
 	if trafficAsync.Load() {
 		dayKey := d.Format(time.DateOnly)
-		trafficMu.Lock()
 		delta := trafficBuf[dayKey]
 		if delta == nil {
 			delta = &trafficDelta{day: d}
@@ -228,6 +254,7 @@ func trackPage(r *http.Request, p Page) {
 		trafficMu.Unlock()
 		return
 	}
+	trafficMu.Unlock()
 	delta := &trafficDelta{day: d}
 	recordDelta(delta, p, bot, ref)
 	if err := db.Update(func(t *bolt.Tx) error {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	bolt "go.etcd.io/bbolt"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"slices"
@@ -216,6 +217,16 @@ func recordCallOutcome(t *bolt.Tx, r *http.Request, user User, ruleKey, reqID st
 	return nil
 }
 
+// Report the final transaction result only. Batch may retry its callback.
+func settlementFailure(w http.ResponseWriter, reqID, kind string, err error) {
+	code, msg := http.StatusInternalServerError, "结算写入失败，请凭请求 ID 核对后再试"
+	if err == errPayment {
+		code, msg = http.StatusPaymentRequired, errPayment.Error()
+	}
+	log.Printf("%s settlement failed request_id=%s status=%d: %v", kind, reqID, code, err)
+	jsonReply(w, code, msg)
+}
+
 func pipeCall(w http.ResponseWriter, r *http.Request) {
 	reqID := newRequestID()
 	var req struct {
@@ -422,7 +433,7 @@ func pipeCall(w http.ResponseWriter, r *http.Request) {
 		finalData = data
 	}
 
-	_ = db.Batch(func(t *bolt.Tx) error {
+	if err := db.Batch(func(t *bolt.Tx) error {
 		for i, tr := range traces {
 			settleMode := resolvedModes[i]
 			if settleMode == "" {
@@ -433,7 +444,10 @@ func pipeCall(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		settlementFailure(w, reqID, "pipe", err)
+		return
+	}
 
 	if failedIdx >= 0 {
 		jsonReply(w, failedCode, map[string]any{
@@ -641,7 +655,7 @@ func multiCall(w http.ResponseWriter, r *http.Request) {
 			okCount++
 		}
 	}
-	_ = db.Batch(func(t *bolt.Tx) error {
+	if err := db.Batch(func(t *bolt.Tx) error {
 		for i, res := range results {
 			settleMode := resolvedModes[i]
 			if settleMode == "" {
@@ -652,7 +666,10 @@ func multiCall(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		settlementFailure(w, reqID, "multi", err)
+		return
+	}
 
 	jsonReply(w, 200, map[string]any{
 		"total":     len(results),
