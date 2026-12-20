@@ -1,4 +1,8 @@
-# 溪流 API v5.2.0
+# 溪流 API v5.2.1
+
+**[官方网站 · api.52fxb.com](https://api.52fxb.com)**　[接入指南](https://api.52fxb.com/guide)　[在线接口文档](https://api.52fxb.com/openapi.json)
+
+后台设置可修改登录地址，公开页面不再显示管理员入口。远程升级工具支持检查、预下载、指定版本和程序回退，详见 [部署手册](DEPLOY.md)。
 
 服务监控页支持请求 ID 查询、异常步骤定位、数据库容量查看和健康评分。会员中心可手动重发失败的 Webhook。备份页记录版本变化，手动快照保存前自动校验。新增后台「消费与利润」自动对账和可选的 Idempotency-Key 请求防重。请先阅读 [部署与回滚](DEPLOY.md) 和 [计费说明](OPERATIONS.md#计费对账与重复请求保护)。
 

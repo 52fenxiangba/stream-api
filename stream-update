@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Standard systemd layout installed by install.sh
+set -euo pipefail
+umask 077
+fail(){ echo "$*" >&2; exit 1; }
+action=${1:-upgrade}
+arg=${2:-}
+root=/root/.stream-update
+repo=52fenxiangba/stream-api
+[[ $EUID == 0 && $(uname -m) == x86_64 && $(uname -s) == Linux ]] || fail '需要 Linux x86_64 和 root'
+[[ $# -le 2 ]] || fail '参数过多'
+mkdir -p "$root"
+cd "$root"
+exec 8>update.lock
+flock -n 8 || fail '正在执行另一项更新'
+case "$action" in
+ backups) ls -lt /www/server/stream-api-backups/; exit ;;
+ rollback) [[ -s rollback.sh ]] || fail '未找到回退脚本，请使用原安装包的 deploy.sh rollback'; exec bash rollback.sh rollback "$arg";;
+ check|download|upgrade|apply) ;;
+ *) fail '用法 stream-update [check|download|upgrade|apply] [v版本号] 或 backups 或 rollback snapshot.名称';;
+esac
+[[ -z $arg || $arg =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '版本示例 v5.2.1'
+work=$(mktemp -d "$root/run.XXXXXXXX")
+trap 'rm -f -- "$work"/{release.json,asset,download,stream-api,stream-api.sha256,deploy.sh}; rmdir "$work" || true' EXIT
+if [[ $action == apply ]]; then
+ [[ -n $arg && -s $arg.sha256 ]] || fail '离线升级需要已下载的版本号'
+ v=$arg
+ digest=$(cat "$v.sha256")
+else
+ url="https://api.github.com/repos/$repo/releases/latest"
+ if [[ -n $arg ]]; then url="https://api.github.com/repos/$repo/releases/tags/$arg"; fi
+ fetch(){ curl -q -fLsS --proto '=https' --retry 3 --connect-timeout 20 --max-time 900 "$@"; }
+ fetch "$url" -o "$work/release.json"
+ python3 -I - "$work/release.json" "$arg" >"$work/asset" <<'PY'
+import json,re,sys
+with open(sys.argv[1]) as f:
+    r=json.load(f)
+v=r['tag_name']
+if r.get('draft') or r.get('prerelease') or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',v) or (sys.argv[2] and v!=sys.argv[2]):
+    sys.exit('仅支持匹配的正式版')
+for a in r['assets']:
+    if a['name']=='stream-api-'+v+'-linux-amd64.zip' and re.fullmatch('sha256:[0-9a-f]{64}',a.get('digest') or ''):
+        print(v,a['digest'][7:],int(a['id']))
+        break
+else:
+    sys.exit('没有可校验的 Linux amd64 安装包')
+PY
+ read -r v digest id <"$work/asset"
+ echo "目标正式版 $v"
+ echo "缓存目录 $root"
+ if [[ $action == check ]]; then exit 0; fi
+ if ! echo "$digest  $v.zip" | sha256sum -c - >/dev/null 2>&1; then
+   fetch "https://github.com/$repo/releases/download/$v/stream-api-$v-linux-amd64.zip" -o "$work/download" ||
+     fetch -H 'Accept: application/octet-stream' "https://api.github.com/repos/$repo/releases/assets/$id" -o "$work/download"
+   echo "$digest  $work/download" | sha256sum -c -
+   mv -f "$work/download" "$v.zip"
+ fi
+ echo "$digest" >"$v.sha256"
+fi
+[[ $digest =~ ^[0-9a-f]{64}$ ]] || fail 'SHA256 缺失'
+echo "$digest  $v.zip" | sha256sum -c -
+if [[ $action == download ]]; then echo "已下载，维护时运行 stream-update apply $v"; exit 0; fi
+for f in stream-api stream-api.sha256 deploy.sh; do
+ unzip -p "$v.zip" "$f" >"$work/$f"
+ [[ -s $work/$f ]] || fail "缺少 $f"
+done
+bash "$work/deploy.sh" check
+install -m 0600 "$work/deploy.sh" rollback.sh
+if cmp -s "$work/stream-api" /www/server/stream-api/stream-api; then
+ echo "已安装相同程序 $v，跳过停服"
+else
+ bash "$work/deploy.sh" upgrade
+ cmp "$work/stream-api" /www/server/stream-api/stream-api
+ echo "已升级到 $v"
+fi

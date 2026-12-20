@@ -64,12 +64,12 @@ var adminMenu = []menuItem{
 
 type Dashboard struct {
 	CommunityAdmin
-	Tab                                                  string
-	Menu                                                 []menuItem
-	Pending, Online, Offline, MemberCount                int
-	APIsQuery, APIsState                                 string
-	APIsPage, APIsPages, APIsTotal, APIsPrev, APIsNext   int
-	Today                                                Metrics
+	Tab                                                string
+	Menu                                               []menuItem
+	Pending, Online, Offline, MemberCount              int
+	APIsQuery, APIsState                               string
+	APIsPage, APIsPages, APIsTotal, APIsPrev, APIsNext int
+	Today                                              Metrics
 }
 
 func adminPage(w http.ResponseWriter, r *http.Request) {
@@ -83,11 +83,12 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.Title == "" {
-		http.NotFound(w, r)
+		page(w, r)
 		return
 	}
 	err := db.View(func(t *bolt.Tx) error {
 		p.Me = current(t, r)
+		p.AdminEntry = adminEntry(t)
 		if !p.Me.canSee(p.Tab) {
 			return nil
 		}
@@ -112,7 +113,9 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 		configPage(t, &p)
 		businessPage(t, r, &p)
 		loyaltyPage(t, &p)
-		if r.URL.Query().Get("saved") == "pass" {
+		if r.URL.Query().Get("saved") == "entry" {
+			p.SavedNotice = "后台登录地址已保存，请立即收藏新地址。"
+		} else if r.URL.Query().Get("saved") == "pass" {
 			p.SavedNotice = "密码已更新，其他设备已下线。"
 		} else if r.URL.Query().Get("saved") == "config" {
 			p.SavedNotice = "配置已保存并立即生效。"
@@ -221,7 +224,11 @@ func adminPage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "无此管理权限", 403)
 			return
 		}
-		http.Redirect(w, r, "/admin/login", 303)
+		if p.AdminEntry != defaultEntry {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, defaultEntry, 303)
 		return
 	}
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")

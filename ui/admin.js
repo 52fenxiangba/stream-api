@@ -57,7 +57,7 @@ if(select('#health')){
   if(document.hidden){timer=setTimeout(refresh,15000);return}
   try{
   const res=await fetch('/admin/health.json',{signal:AbortSignal.timeout(10000)})
-  if(res.status===403){location.replace('/admin/login');return}
+  if(res.status===403){location.reload();return}
   if(!res.ok)throw Error()
   const {data}=await res.json()
   table.replaceChildren(...(data.health||[]).map(v=>{
@@ -93,7 +93,7 @@ if(select('#live')){
  if(document.hidden){liveTimer=setTimeout(updateLive,10000);return}
  try{
  const res=await fetch('/admin/live.json',{signal:AbortSignal.timeout(10000)})
- if(res.status===403){location.replace('/admin/login');return}
+ if(res.status===403){location.reload();return}
  if(!res.ok)throw Error()
  const {data}=await res.json()
  select('#liveStamp').textContent=data.At+' · 每 10 秒刷新'

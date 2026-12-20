@@ -504,6 +504,9 @@ func action(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "数据库暂不可用", 503)
 		return
 	}
+	if op == "admin-entry" && u.Admin {
+		r = withVerifiedPass(r, u, f("pass"))
+	}
 	if op == "test-delivery" {
 		if e := testDelivery(r, u); e != nil {
 			bad(e.Error())
@@ -578,7 +581,13 @@ func action(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			if e := db.View(func(t *bolt.Tx) error { u = read[User](t, "user:"+name); return nil }); e != nil {
+			if e := db.View(func(t *bolt.Tx) error {
+				u = User{}
+				if op != "admin-login" || entryMatches(t, r) {
+					u = read[User](t, "user:"+name)
+				}
+				return nil
+			}); e != nil {
 				http.Error(w, "数据库暂不可用", 503)
 				return
 			}
@@ -590,7 +599,7 @@ func action(w http.ResponseWriter, r *http.Request) {
 		if db.Update(func(t *bolt.Tx) error {
 			if op != "register" {
 				currentUser := read[User](t, "user:"+name)
-				if currentUser.Hash != u.Hash || currentUser.Revision != u.Revision || currentUser.Disabled || !checkLogin(t, currentUser, r) {
+				if op == "admin-login" && !entryMatches(t, r) || currentUser.Hash != u.Hash || currentUser.Revision != u.Revision || currentUser.Disabled || !checkLogin(t, currentUser, r) {
 					return fmt.Errorf("invalid")
 				}
 			}
@@ -736,6 +745,8 @@ func action(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		switch op {
+		case "admin-entry":
+			return saveAdminEntry(t, u, r)
 		case "benefit-config", "add-gift", "drop-gift", "get-gift", "request-refund", "deny-refund":
 			return loyaltyAction(t, u, r, op)
 		case "campaigns", "adverts", "missions", "vip-day", "revoke-device":
@@ -866,6 +877,10 @@ func action(w http.ResponseWriter, r *http.Request) {
 	})
 	if e != nil {
 		bad(e.Error())
+		return
+	}
+	if op == "admin-entry" {
+		goTo("/admin/settings?saved=entry")
 		return
 	}
 	if op == "favorite" && f("home") == "1" {

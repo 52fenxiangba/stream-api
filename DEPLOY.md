@@ -1,6 +1,36 @@
 # 溪流 API 覆盖升级、恢复与首次部署
 
-本次为 v5.2.0 正式包，包含调用追踪、数据库监控、Webhook 重发、批量结算失败处理、流量重试、消费对账和可选的请求防重。请先在隔离环境验证后再安排升级。模板和静态文件已编入程序。不要把压缩包直接解压到运行目录或公开网站目录。
+本次为 v5.2.1 正式包，包含调用追踪、数据库监控、Webhook 重发、批量结算失败处理、流量重试、消费对账和可选的请求防重。请先在隔离环境验证后再安排升级。模板和静态文件已编入程序。不要把压缩包直接解压到运行目录或公开网站目录。
+
+## 后台入口和找回
+
+升级后先用原 /admin/login 登录。前台已移除后台链接。在 /admin/settings 中输入路径，例如 /admin/your-private-name，提交前请将示例改为自己的后缀。保存需管理员当前密码和图形验证码。新入口对所有后台人员生效。保持登录，在无痕窗口验证新地址后再退出。留空保存可恢复默认地址。不同入口不能替代强密码和登录验证。
+
+忘记入口时先查看已登录的后台设置。如果没有登录会话，可在宝塔 root 终端执行下面的只读查询。会短暂停服，不修改数据库或密码。
+
+```bash
+cd /www/server/stream-api/data && (
+  set -e
+  systemctl stop stream-api
+  trap 'systemctl start stream-api' EXIT
+  ../stream-api --show-admin-login
+)
+```
+
+## 安装远程升级命令
+
+标准宝塔 Linux x86_64 安装可用。需要 bash、curl、python3、unzip、flock 和 sha256sum。在可信的已校验 Linux 包解压目录中执行 install -m 0700 stream-update /usr/local/bin/stream-update。此操作会替换已有同名命令，请先备份自定义脚本。
+
+| 命令 | 操作 |
+|---|---|
+| stream-update check | 查看 GitHub 最新正式版，不停服 |
+| stream-update download v5.2.1 | 下载指定正式版并核对摘要，不停服 |
+| stream-update apply v5.2.1 | 离线校验并安装预下载版本 |
+| stream-update | 获取最新正式版并升级，相同程序跳过停服 |
+| stream-update backups | 查看备份名称 |
+| stream-update rollback snapshot.XXXXXXXX | 使用已缓存脚本仅回退程序，替换为实际备份名 |
+
+缓存位于 /root/.stream-update，仅 root 使用。升级包必须含 deploy.sh、stream-api 和 stream-api.sha256。网络下载依赖 GitHub Releases 的 SHA256，拒绝不带摘要的版本。升级前先做异地备份。选定旧版前确认数据兼容性，恢复旧库见下文。首次使用工具前如果没有缓存的回退脚本，请使用原部署包中的 deploy.sh。
 
 ## 已有宝塔站点
 
@@ -19,7 +49,7 @@ df -h /www/server
 ```bash
 cd /tmp/apixiangmu
 # 如已解压则跳过下一行
-unzip -o stream-api-v5.2.0-linux-amd64.zip
+unzip -o stream-api-v5.2.1-linux-amd64.zip
 bash deploy.sh check
 bash deploy.sh upgrade
 ```

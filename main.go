@@ -32,6 +32,7 @@ type Day struct {
 	Metrics
 }
 type Page struct {
+	AdminEntry string
 	Homepage
 	AIPage
 	Directory
@@ -84,6 +85,14 @@ type Page struct {
 func page(w http.ResponseWriter, r *http.Request) {
 	p := Page{Date: updated, Title: "接口目录", Desc: "溪流 API 提供汇率、时间、编码与开发工具接口，支持中文文档和在线调试。", Base: base, Path: r.URL.Path}
 	if e := db.View(func(t *bolt.Tx) error {
+		if strings.HasPrefix(p.Path, "/admin/") {
+			if p.Path != adminEntry(t) {
+				p.Path = ""
+				return nil
+			}
+			p.AdminEntry = read[string](t, "admin-entry")
+			p.Path = defaultEntry
+		}
 		c := pageCatalog(t)
 		if p.Path == "/" {
 			c.prepareRows()
@@ -159,6 +168,15 @@ func page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p.Path == "" {
+		http.NotFound(w, r)
+		return
+	}
+	if p.Path == defaultEntry {
+		p.Canonical = r.URL.Path
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 	if r.PathValue("slug") != "" && p.Article.Slug == "" {
 		notFound(w, r)
 		return
@@ -194,6 +212,12 @@ func page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func main() {
+	if slices.Contains(os.Args[1:], "--show-admin-login") {
+		if err := showAdminEntry(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if slices.Contains(os.Args[1:], "--reset-admin-password") {
 		if err := runResetAdminPassword(); err != nil {
 			log.Fatal(err)
@@ -328,7 +352,7 @@ func siteMux() *http.ServeMux {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /captcha/new", refreshCaptcha)
 	m.Handle("GET /captcha/", http.StripPrefix("/captcha", captcha.Server(164, 54)))
-	for _, path := range []string{"/recover", "/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/admin/login", "/sponsor"} {
+	for _, path := range []string{"/recover", "/developer", "/ranking", "/guide", "/plans", "/login", "/register", "/member", "/sponsor"} {
 		m.HandleFunc("GET "+path, page)
 	}
 	for _, path := range []string{"/apis.md", "/openapi.json", "/postman.json"} {

@@ -109,6 +109,12 @@ func requestCode(r *http.Request, u User) (string, string, error) {
 	}
 	var v, addr string
 	e := db.View(func(t *bolt.Tx) error {
+		if scene == "admin-login" {
+			if !entryMatches(t, r) {
+				return bad
+			}
+			target = adminEntry(t)
+		}
 		v = modes(t)[scene]
 		if scene == "bind" {
 			v = f("via")
