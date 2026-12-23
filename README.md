@@ -1,5 +1,7 @@
 # 溪流 API v5.2.1
 
+**[宝塔一键迁移说明](MIGRATE.md)** · [迁移脚本](stream-move.sh) · [升级与回退](DEPLOY.md)
+
 **[官方网站 · api.52fxb.com](https://api.52fxb.com)**　[接入指南](https://api.52fxb.com/guide)　[在线接口文档](https://api.52fxb.com/openapi.json)
 
 后台设置可修改登录地址，公开页面不再显示管理员入口。远程升级工具支持检查、预下载、指定版本和程序回退，详见 [部署手册](DEPLOY.md)。

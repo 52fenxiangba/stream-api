@@ -1,3 +1,4 @@
 install.sh text eol=lf
 deploy.sh text eol=lf
 stream-update text eol=lf
+stream-move.sh text eol=lf
