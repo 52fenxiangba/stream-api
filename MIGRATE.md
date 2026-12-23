@@ -10,6 +10,8 @@
 
 ## 自动迁移
 
+**GnuPG 2.0.22 请在两端使用 v1.2 或更新的脚本。** v1.1 可能在解密前再次启动代理并报 “a gpg-agent is already running”。v1.2 对整次任务只启动一个独立代理，无需停止系统代理。任务结束后临时代理输出 “parent process died - shutting down” 属于退出日志，是否成功以预检通过或正式包路径为准。
+
 旧机先执行 `bash /root/stream-move.sh preflight`。此命令不会停止服务，使用临时数据验证 GPG 加密和解密，并检查实际端口、运行状态和空间。看到“旧机预检通过”后再进行正式打包。脚本对 GnuPG 2.0 单独启动临时 gpg-agent。若提示 No agent running，请保留原站运行，检查 `gpg --version` 和 `gpg-agent --version`，不要传输失败生成的 site.part 或单独的密钥文件。
 
 先在两端检查环境、做好独立异地备份，并在新机准备 api.52fxb.com 的 HTTPS 站点和反向代理。建议提前调低 DNS TTL。暂停下单、充值和对外写入，确认在途交易结束。用宝塔终端分别运行，下面的 IP 和 SSH 端口请换成实际值。

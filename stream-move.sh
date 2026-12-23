@@ -28,6 +28,26 @@ for bin in systemctl curl tar sha256sum flock gpg awk grep sed mktemp df du od i
 done
 [[ -d /run/systemd/system && -d /www/server ]] || fail '需要宝塔目录 /www/server 和 systemd'
 install -d -m 0700 "$base"
+opts=$(gpg --dump-options)
+legacy_home=
+if ! grep -qx -- --pinentry-mode <<<"$opts" && gpg --version | grep '^gpg .* 2[.]0[.]' >/dev/null; then
+  # GnuPG 2.0 runs the entire job as one agent child, before any locks or downtime.
+  if [[ -z ${STREAM_MOVE_AGENT_HOME:-} ]]; then
+    command -v gpg-agent >/dev/null || fail '缺少 gpg-agent，请安装 gnupg2'
+    legacy_home=$(mktemp -d "$base/agent.XXXXXXXX")
+    trap 'if [[ $legacy_home == "$base"/agent.???????? ]]; then rm -rf -- "$legacy_home"; fi' EXIT
+    unset GPG_AGENT_INFO
+    export STREAM_MOVE_AGENT_HOME="$legacy_home" GNUPGHOME="$legacy_home"
+    gpg-agent --homedir "$legacy_home" --daemon bash "$script" "$@"
+    exit 0
+  fi
+  legacy_home=$STREAM_MOVE_AGENT_HOME
+  [[ $legacy_home == "$base"/agent.???????? && -d $legacy_home ]] || fail 'GPG 临时目录异常'
+  unset STREAM_MOVE_AGENT_HOME
+  echo 'GnuPG 2.0 兼容模式，整次任务共用一个临时代理'
+else
+  unset GPG_AGENT_INFO
+fi
 exec 8>"$base/move.lock"
 flock -n 8 || fail '另一个迁移任务正在运行'
 port_ok(){
@@ -93,16 +113,11 @@ cleanup(){
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
-mkdir -m 0700 "$tmp/gpg"
-unset GPG_AGENT_INFO
-g=(gpg --no-options --homedir "$tmp/gpg" --batch --no-tty)
-opts=$(gpg --dump-options)
+home=${legacy_home:-$tmp/gpg}
+if [[ -z $legacy_home ]]; then mkdir -m 0700 "$home"; fi
+g=(gpg --no-options --homedir "$home" --batch --no-tty)
 if grep -qx -- --pinentry-mode <<<"$opts"; then
   g+=(--pinentry-mode loopback)
-elif gpg --version | grep '^gpg .* 2[.]0[.]' >/dev/null; then
-  # GnuPG 2.0 needs a running agent and has no loopback mode. Keep it private.
-  command -v gpg-agent >/dev/null || fail '缺少 gpg-agent，请安装 gnupg2'
-  g=(gpg-agent --homedir "$tmp/gpg" --daemon "${g[@]}")
 fi
 encrypt(){ "${g[@]}" --passphrase-file "$key" --symmetric --cipher-algo AES256 --force-mdc --output "$1"; }
 decrypt(){ "${g[@]}" --passphrase-file "$key" --decrypt "$1"; }
