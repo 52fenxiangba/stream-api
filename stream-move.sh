@@ -12,7 +12,7 @@ script=$(readlink -f -- "$0")
 remote=
 fail(){ echo "$*" >&2; exit 1; }
 case "$mode" in
-  check|pack|trial|restore|verify) ;;
+  check|preflight|pack|trial|restore|verify) ;;
   move)
     [[ ${2:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || fail '请填写新机 IPv4 或主机名'
     sshport=${3:-22}
@@ -20,7 +20,7 @@ case "$mode" in
     remote="root@$2"
     link=(ssh -T -p "$sshport" -o ConnectTimeout=20 -o ServerAliveInterval=30 "$remote")
     mode=pack;;
-  *) echo '旧机 move 新机IP [SSH端口] 或 trial 或 pack | 新机 check [端口] 或 verify 包路径 或 restore 包路径 [新端口]'; exit 2;;
+  *) echo '旧机 preflight 或 move 新机IP [SSH端口] 或 trial 或 pack | 新机 check [端口] 或 verify 包路径 或 restore 包路径 [新端口]'; exit 2;;
 esac
 [[ $EUID == 0 && $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail '需要 Linux x86_64 和 root'
 for bin in systemctl curl tar sha256sum flock gpg awk grep sed mktemp df du od install; do
@@ -71,8 +71,6 @@ if [[ $mode == check ]]; then
     space /www/server "$3"
   fi
   df -h "$base" /www/server
-  echo '新机基础检查通过，尚未安装'
-  exit 0
 fi
 
 tmp=$(mktemp -d "$base/work.XXXXXXXX")
@@ -83,7 +81,7 @@ cleanup(){
   trap - EXIT
   set +e
   if ((resume)); then
-    systemctl enable "$svc" && systemctl start "$svc" && health "$port" || { echo '旧机恢复失败，请立即检查服务' >&2; code=1; }
+    systemctl enable "$svc" && systemctl start "$svc" && health "$port" && echo '旧机已恢复运行，健康检查通过' || { echo '旧机恢复失败，请立即检查服务' >&2; code=1; }
   fi
   if ((new)); then
     systemctl stop "$svc" || echo '请立即确认新机服务已停止' >&2
@@ -96,12 +94,31 @@ cleanup(){
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 mkdir -m 0700 "$tmp/gpg"
-g=(gpg --no-options --homedir "$tmp/gpg" --batch --no-tty --passphrase-fd 3)
+unset GPG_AGENT_INFO
+g=(gpg --no-options --homedir "$tmp/gpg" --batch --no-tty)
 opts=$(gpg --dump-options)
-if grep -qx -- --pinentry-mode <<<"$opts"; then g+=(--pinentry-mode loopback); fi
-decrypt(){ "${g[@]}" --decrypt "$1" 3<"$key"; }
+if grep -qx -- --pinentry-mode <<<"$opts"; then
+  g+=(--pinentry-mode loopback)
+elif gpg --version | grep '^gpg .* 2[.]0[.]' >/dev/null; then
+  # GnuPG 2.0 needs a running agent and has no loopback mode. Keep it private.
+  command -v gpg-agent >/dev/null || fail '缺少 gpg-agent，请安装 gnupg2'
+  g=(gpg-agent --homedir "$tmp/gpg" --daemon "${g[@]}")
+fi
+encrypt(){ "${g[@]}" --passphrase-file "$key" --symmetric --cipher-algo AES256 --force-mdc --output "$1"; }
+decrypt(){ "${g[@]}" --passphrase-file "$key" --decrypt "$1"; }
+key=$tmp/probe.key
+od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$key"
+echo >>"$key"
+grep -Eq '^[a-f0-9]{64}$' "$key" || fail '生成密钥失败'
+echo '正在验证加密和解密，未停服'
+echo stream-api >"$tmp/probe"
+encrypt "$tmp/probe.gpg" <"$tmp/probe" &&
+  decrypt "$tmp/probe.gpg" | cmp - "$tmp/probe" ||
+  fail 'GPG 自检失败，尚未停服，请检查 gpg 和 gpg-agent 版本'
+echo '加密及解密自检通过'
+if [[ $mode == check ]]; then echo '新机基础检查通过，尚未安装'; exit 0; fi
 files=(stream-api service.env data/stream.db)
-if [[ $mode == pack || $mode == trial ]]; then
+if [[ $mode == pack || $mode == trial || $mode == preflight ]]; then
   [[ -f $unit && ! -L $app && ! -L $app/data ]] || fail '仅支持标准安装'
   [[ $(systemctl show -p WorkingDirectory "$svc") == "WorkingDirectory=$app/data" &&
      $(systemctl show -p User "$svc") == User=stream-api &&
@@ -120,6 +137,7 @@ if [[ $mode == pack || $mode == trial ]]; then
   health "$port" || fail '旧服务健康检查未通过'
   size=$(du -ck --apparent-size "${files[@]}" | awk 'END{print $1}')
   space "$base" "$size"
+  if [[ $mode == preflight ]]; then echo "旧机预检通过，端口 $port，服务保持运行"; exit 0; fi
   if [[ -n $remote ]]; then
     echo "检查目标 $remote，原服务仍运行。请先核实 SSH 主机指纹。"
     dest=$("${link[@]}" 'umask 077; mktemp -d /root/stream-incoming.XXXXXXXX')
@@ -139,7 +157,7 @@ if [[ $mode == pack || $mode == trial ]]; then
   echo "$mode" >"$tmp/mode"
   sha256sum "${files[@]}" >"$tmp/SHA256SUMS"
   tar -cf - "${files[@]}" -C "$tmp" mode SHA256SUMS |
-    "${g[@]}" --symmetric --cipher-algo AES256 --force-mdc --output "$out/site.part" 3<"$key"
+    encrypt "$out/site.part"
   decrypt "$out/site.part" | tar -tf - >/dev/null
   sha256sum -c "$tmp/SHA256SUMS"
   cp "$tmp/SHA256SUMS" "$out/checksums"
